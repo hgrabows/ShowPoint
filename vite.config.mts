@@ -89,6 +89,9 @@ const MSG = {
     designOnlyOwn: 'Nur eigene Designs lassen sich löschen.',
     designTaken: (name: string) => `Design übernommen → src/design.json${name ? ` (${name})` : ''}`,
     diagramsRedrawn: (n: number) => `Design geändert: ${n} PlantUML-Diagramm${n === 1 ? '' : 'e'} neu gezeichnet.`,
+    jumpsSet: (secs: number[]) => `Sprung gesetzt bei Abschnitt ${secs.join(', ')}: dort erscheint nur neuer Text (rechts unter „Abschnitte“ wieder abschaltbar).`,
+    jumpsSetAll: (n: number) => `Sprung gesetzt bei ${n} Abschnitt${n === 1 ? '' : 'en'}, in denen nur neuer Text erscheint (rechts unter „Abschnitte“ wieder abschaltbar).`,
+    jumpsFailed: (e: string) => `Sprünge konnten nicht geprüft werden: ${e}`,
     diagramsFailed: (text: string) => `Das Design wurde geändert, aber die PlantUML-Diagramme ließen sich nicht neu zeichnen und haben noch die alten Farben: ${text}`,
   },
   en: {
@@ -162,6 +165,9 @@ const MSG = {
     designOnlyOwn: 'Only your own designs can be deleted.',
     designTaken: (name: string) => `Design added → src/design.json${name ? ` (${name})` : ''}`,
     diagramsRedrawn: (n: number) => `Design changed: ${n} PlantUML diagram${n === 1 ? '' : 's'} drawn again.`,
+    jumpsSet: (secs: number[]) => `Jump set for section ${secs.join(', ')}: only new text appears there (can be switched off on the right under "Sections").`,
+    jumpsSetAll: (n: number) => `Jump set for ${n} section${n === 1 ? '' : 's'} in which only new text appears (can be switched off on the right under "Sections").`,
+    jumpsFailed: (e: string) => `Jumps could not be checked: ${e}`,
     diagramsFailed: (text: string) => `The design was changed, but the PlantUML diagrams could not be drawn again and still have the old colours: ${text}`,
   },
 } satisfies Record<Lang, unknown>;
@@ -1713,6 +1719,44 @@ function positionNote(sc: {dur: number; stops?: number[]; captions?: {at: number
   return `\n${lines.join('\n')}`;
 }
 
+/**
+ * Sections in which only new text appears get the jump (scripts/spruenge.mjs --write): after a rebuild for its slide,
+ * after creating for all slides, and from the presenter for all ("Check jumps"). `set`: automatic jumps per scene.
+ */
+type JumpResult = {ok: boolean; set: Record<string, number[]>; error: string};
+function markJumps(dir: string, scenes: string[] | null, done: (r: JumpResult) => void, progress?: (p: number) => void) {
+  const child = spawn(process.execPath, ['scripts/spruenge.mjs', '--dir', dir, '--write', ...(scenes ? ['--scenes', scenes.join(',')] : [])], {cwd: root});
+  let err = '';
+  let buf = '';
+  let set: Record<string, number[]> | null = null;
+  child.stdout.on('data', (c) => {
+    buf += c;
+    const lines = buf.split('\n');
+    buf = lines.pop() ?? '';
+    for (const l of lines) {
+      const m = l.match(/^PROGRESS (\d+)/);
+      if (m) progress?.(Number(m[1]));
+      if (l.startsWith('DONE ')) set = JSON.parse(l.slice(5));
+    }
+  });
+  child.stderr.on('data', (c) => (err = (err + c).slice(-4000)));
+  child.on('close', (code) => {
+    if (code === 0 && set) done({ok: true, set, error: ''});
+    else done({ok: false, set: {}, error: err.trim().split('\n').slice(-3).join(' ') || `exit ${code}`});
+  });
+}
+/** Section numbers (from 1) of the automatic jumps of one scene. */
+const jumpSections = (dir: string, sceneId: string, starts: number[]) => {
+  try {
+    const sc = JSON.parse(fs.readFileSync(path.join(dir, 'src', 'content.json'), 'utf8')).scenes[sceneId];
+    const bounds = [0, ...[...new Set((sc.stops ?? []).filter((s: number) => s > 0 && s < sc.dur))].sort((a: any, b: any) => a - b)];
+    return starts.map((s) => bounds.indexOf(s) + 1).filter((n) => n > 0);
+  } catch {
+    return [];
+  }
+};
+const jumpsJob = {running: false, progress: 0, error: '', count: 0};
+
 function startRebuild(instruction: string, sceneId: string, lang: Lang, frame: number | null = null) {
   const t = MSG[lang];
   if (!hasInhalt()) throw new Error(t.noPresentation);
@@ -1762,7 +1806,12 @@ function startRebuild(instruction: string, sceneId: string, lang: Lang, frame: n
           if (!r.ok) push('warn', t.diagramsFailed(r.text));
           else if (r.count) push('tool', t.diagramsRedrawn(r.count));
         }
-        finishJob();
+        // a section of this slide in which only new text appears gets the jump
+        markJumps(realDir, [sceneId], (r) => {
+          if (!r.ok) push('warn', t.jumpsFailed(r.error));
+          else if (r.set[sceneId]?.length) push('tool', t.jumpsSet(jumpSections(realDir, sceneId, r.set[sceneId])));
+          finishJob();
+        });
       });
     },
   });
@@ -1889,7 +1938,13 @@ function startCreate(dirInput: string, prompt: string, lang: Lang, designChoice 
           }
           pushTypeResult(out);
           pushLicenseNote(dir);
-          finishJob();
+          // sections in which only new text appears get the jump
+          markJumps(dir, null, (r) => {
+            const n = Object.values(r.set).reduce((a, x) => a + x.length, 0);
+            if (!r.ok) push('warn', t.jumpsFailed(r.error));
+            else if (n) push('tool', t.jumpsSetAll(n));
+            finishJob();
+          });
         });
       },
     });
@@ -1985,6 +2040,23 @@ export default defineConfig({
             res.end(JSON.stringify(status));
           });
         }
+
+        // /api/jumps: POST checks all slides of the chosen presentation for sections with only new text (see
+        // markJumps), GET reports progress and how many automatic jumps there are now
+        server.middlewares.use('/api/jumps', (req, res) => {
+          if (req.method === 'POST' && !jumpsJob.running) {
+            if (!hasInhalt()) {
+              res.statusCode = 404;
+              return res.end(MSG[langOf(req)].noPresentation);
+            }
+            Object.assign(jumpsJob, {running: true, progress: 0, error: '', count: 0});
+            markJumps(real(inhaltDir()), null, (r) => {
+              Object.assign(jumpsJob, {running: false, progress: 100, error: r.error, count: Object.values(r.set).reduce((a, x) => a + x.length, 0)});
+            }, (p) => (jumpsJob.progress = p));
+          }
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(jumpsJob));
+        });
 
         server.middlewares.use('/api/content', (req, res) => {
           const t = MSG[langOf(req)];

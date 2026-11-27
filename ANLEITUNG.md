@@ -292,6 +292,17 @@ schraffiert. Die Animation selbst bleibt unverändert, auch PDF und Video zeigen
 Abschnitt an der aktuellen Stelle – am Haltepunkt für den, der als Nächstes käme. Gespeichert wird es in
 `content.json` als `skip` der Szene (Startbilder der übersprungenen Abschnitte).
 
+**Automatisch bei „nur neuer Text“.** Wo zwischen zwei Haltepunkten nichts passiert, außer dass Text erscheint (ein
+Untertitel, eine Überschrift, eine Karte mit Text und kleinem Symbol), setzt ShowPoint den Sprung von selbst. Das
+geschieht beim Erzeugen einer Präsentation für alle Folien, nach jedem Umbau für die umgebaute Folie und auf Knopfdruck
+mit **„Sprünge prüfen“** unter „Abschnitte“ für alle Folien (dauert etwa eine Minute). Bewegt sich etwas anderes – eine
+Linie wächst, ein Arm beugt sich, ein Diagramm baut sich auf, 3D –, bleibt der Abschnitt ohne Sprung. Geprüft wird an
+etwa 20 Bildern je Abschnitt im Browser: Position, Größe, Deckkraft und Farben jedes Elements. Ein automatischer Sprung
+lässt sich wie jeder andere abschalten; abgeschaltet bleibt er aus (`noSkip`). Wird ein Abschnitt durch einen Umbau
+mehr als Text, nimmt die nächste Prüfung den automatischen Sprung (`autoSkip`) wieder weg; von Hand gesetzte Sprünge
+bleiben immer. Im Terminal: `npm run spruenge` (nur anzeigen, mit `-- --verbose` je Abschnitt der Grund) bzw.
+`npm run spruenge -- --write` (eintragen).
+
 ## Bausteine der Laufzeit
 
 Szenen importieren ihre Bausteine aus `'showpoint'` (Quelltext in `runtime/index.tsx`):

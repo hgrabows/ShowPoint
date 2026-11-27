@@ -89,7 +89,7 @@ select{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;bord
 .libs-warn{color:#ffb020}
 .libs-hint{margin-top:6px;color:#5d6a92}
 .libs.vers,.libs.design,.libs.export{margin-top:10px}
-.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
+.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
 .export-row button{flex:none;min-width:9.5em}
 .export-gif{margin:2px 0 4px calc(9.5em + 10px)}
 .export-gif label.chk{margin-top:6px}
@@ -204,6 +204,23 @@ const App: React.FC = () => {
     else if (st.file && kind === 'pdf') window.open('/api/pdf/file', '_blank');
     else if (st.file) window.location.href = '/api/pptx/file'; // a download, the page stays
   }, [exports, perScene]);
+  // "Check jumps": sections in which only new text appears get the jump (server: scripts/spruenge.mjs)
+  const [jumps, setJumps] = useState<{running: boolean; progress: number; error: string; count: number} | null>(null);
+  const checkJumps = useCallback(async () => {
+    let st = await fetch('/api/jumps', {method: 'POST'}).then((r) => r.json());
+    setJumps(st);
+    while (st.running) {
+      await new Promise((r) => setTimeout(r, 1000));
+      st = await fetch('/api/jumps').then((r) => r.json());
+      setJumps(st);
+    }
+    // the server wrote content.json: take it over, so the editor does not write the old state back
+    dirty.current = false;
+    restorePending.current = true;
+    fetch('/api/content')
+      .then((r) => r.json())
+      .then(setContent);
+  }, []);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   creatingRef.current = creating;
@@ -555,9 +572,7 @@ const App: React.FC = () => {
       let k = 0;
       while (k < bounds.length - 2 && local >= bounds[k + 1]) k++;
       const start = bounds[k];
-      const skip = (sc.skip ?? []).filter((s) => bounds.includes(s));
-      sc.skip = skip.includes(start) ? skip.filter((s) => s !== start) : [...skip, start].sort((a, b) => a - b);
-      if (!sc.skip.length) delete sc.skip;
+      setSkip(sc, start, !(sc.skip ?? []).includes(start));
     });
   }, [content, edit]);
 
@@ -1149,6 +1164,12 @@ const App: React.FC = () => {
           })}
         />
         <label>{T.sectionsLabel}</label>
+        <div className="jumps-row">
+          <button onClick={checkJumps} disabled={jumps?.running || !!rb?.running} title={T.jumpsTitle}>
+            {jumps?.running ? T.jumpsRunning(jumps.progress) : T.jumpsCheck}
+          </button>
+          {jumps && !jumps.running ? <span className="libs-hint">{jumps.error ? T.jumpsFailed : T.jumpsDone(jumps.count)}</span> : null}
+        </div>
         <div className="sections">
           {sectionBounds(sc).slice(0, -1).map((b, k) => {
             const end = sectionBounds(sc)[k + 1];
@@ -1168,13 +1189,7 @@ const App: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={on}
-                    onChange={() =>
-                      scene((s) => {
-                        const skip = (s.skip ?? []).filter((x) => sectionBounds(s).includes(x));
-                        s.skip = on ? skip.filter((x) => x !== b) : [...skip, b].sort((x, y) => x - y);
-                        if (!s.skip.length) delete s.skip;
-                      })
-                    }
+                    onChange={() => scene((s) => setSkip(s, b, !on))}
                   />
                   {T.skipLabel}
                 </label>
@@ -1317,10 +1332,27 @@ const sectionBounds = (sc: SceneContent) => [0, ...[...new Set(sc.stops.filter((
 
 /** Drop "jump" marks whose section no longer exists (its stop was removed). */
 const cleanSkip = (sc: SceneContent) => {
-  if (!sc.skip) return;
   const bounds = sectionBounds(sc);
-  sc.skip = sc.skip.filter((s) => bounds.includes(s) && s < sc.dur);
-  if (!sc.skip.length) delete sc.skip;
+  for (const key of ['skip', 'autoSkip', 'noSkip'] as const) {
+    if (!sc[key]) continue;
+    sc[key] = sc[key].filter((s) => bounds.includes(s) && s < sc.dur);
+    if (!sc[key].length) delete sc[key];
+  }
+};
+
+/**
+ * Switches the jump of the section starting at `start` by hand. Switched off, it is remembered (noSkip), so the
+ * automatic check ("only new text") does not set it again; switched on, it counts as set by hand.
+ */
+const setSkip = (sc: SceneContent, start: number, on: boolean) => {
+  const bounds = sectionBounds(sc);
+  const list = (xs?: number[]) => (xs ?? []).filter((x) => bounds.includes(x) && x !== start);
+  const skip = list(sc.skip);
+  const no = list(sc.noSkip);
+  sc.skip = on ? [...skip, start].sort((a, b) => a - b) : skip;
+  sc.noSkip = on ? no : [...no, start].sort((a, b) => a - b);
+  sc.autoSkip = list(sc.autoSkip);
+  for (const key of ['skip', 'autoSkip', 'noSkip'] as const) if (!sc[key]?.length) delete sc[key];
 };
 
 /**

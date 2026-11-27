@@ -161,6 +161,11 @@ const de = {
   sectionRowTitle: 'Zum Anfang dieses Abschnitts springen',
   sectionSeg: (k: number, n: number, a: number, b: number) => `Abschnitt ${k}/${n} · Bild ${a}–${b}`,
   skipLabel: 'Sprung',
+  jumpsCheck: 'Sprünge prüfen',
+  jumpsRunning: (p: number): string => `Prüfe … ${p} %`,
+  jumpsTitle: 'Prüft alle Folien: Wo zwischen zwei Haltepunkten nur neuer Text erscheint (keine Zeichnung bewegt sich), wird „Sprung“ gesetzt. Von Hand abgeschaltete Sprünge bleiben aus. Läuft auch nach jedem Umbau und beim Erzeugen.',
+  jumpsDone: (n: number): string => `${n} Abschnitt${n === 1 ? '' : 'e'} mit nur neuem Text springen.`,
+  jumpsFailed: 'Prüfen fehlgeschlagen.',
   skipTitle: 'Sprung: Beim Weiterschalten wird dieser Abschnitt nicht abgespielt, sondern sofort sein Ende gezeigt (Taste J).',
 
   // Slides.tsx
@@ -391,6 +396,11 @@ const en: typeof de = {
   sectionRowTitle: 'Go to the start of this section',
   sectionSeg: (k: number, n: number, a: number, b: number) => `Section ${k}/${n} · frames ${a}–${b}`,
   skipLabel: 'Jump',
+  jumpsCheck: 'Check jumps',
+  jumpsRunning: (p: number): string => `Checking … ${p} %`,
+  jumpsTitle: 'Checks all slides: where only new text appears between two stops (no drawing moves), "Jump" is set. Jumps switched off by hand stay off. Also runs after every rebuild and when creating.',
+  jumpsDone: (n: number): string => `${n} section${n === 1 ? '' : 's'} with only new text jump.`,
+  jumpsFailed: 'Check failed.',
   skipTitle: 'Jump: when advancing, this section is not played – its end is shown at once (key J).',
 
   slides: 'Slides',

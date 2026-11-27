@@ -8,6 +8,7 @@
     "render": "node scripts/render.mjs",
     "pdf": "node scripts/pdf.mjs",
     "pptx": "node scripts/pptx.mjs",
+    "spruenge": "node scripts/spruenge.mjs",
     "plantuml": "node scripts/plantuml.mjs --setup"
   },
   "dependencies": {

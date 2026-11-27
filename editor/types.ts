@@ -18,6 +18,10 @@ export type SceneContent = {
   stops: number[];
   /** Sections skipped when advancing ("jump"), given by their first frame: 0 or one of the stops. */
   skip?: number[];
+  /** Jumps set automatically because only new text appears in the section (scripts/spruenge.mjs); checked again later. */
+  autoSkip?: number[];
+  /** Sections whose jump was switched off by hand: never set automatically again. */
+  noSkip?: number[];
   /** PowerPoint export: the part below the heading becomes an animated GIF (one per stop) instead of single objects. */
   pptxGif?: boolean;
   t: Record<string, string>;

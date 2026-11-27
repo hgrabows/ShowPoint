@@ -289,6 +289,16 @@ shows the end of the section at once. In the timeline it is hatched. The animati
 show it as always. `J` applies to the section at the current position – at a stop, to the one that comes next. It is
 stored in `content.json` as `skip` of the scene (first frames of the skipped sections).
 
+**Automatically for "only new text".** Where nothing happens between two stops except that text appears (a caption,
+a heading, a card with text and a small icon), ShowPoint sets the jump by itself: when creating a presentation for all
+slides, after every rebuild for the rebuilt slide, and with the button **"Check jumps"** under "Sections" for all slides
+(takes about a minute). If anything else moves – a line grows, an arm bends, a chart builds up, 3D –, the section gets
+no jump. It is checked on about 20 frames per section in the browser: position, size, opacity and colours of every
+element. An automatic jump can be switched off like any other; switched off it stays off (`noSkip`). If a rebuild makes
+a section more than text, the next check removes the automatic jump (`autoSkip`) again; jumps set by hand always stay.
+In the terminal: `npm run spruenge` (report only, with `-- --verbose` the reason per section) or
+`npm run spruenge -- --write` (store).
+
 ## Runtime building blocks
 
 Scenes import their building blocks from `'showpoint'` (source in `runtime/index.tsx`):
