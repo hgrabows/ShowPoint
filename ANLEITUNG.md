@@ -282,6 +282,22 @@ Die Zeitleiste unter dem Bild ist zweigeteilt. **Links** stehen alle Folien der 
 Abspielkopf. Ein Klick in eine der beiden Leisten springt an diese Stelle. So bleibt auch bei vielen Folien genug Platz
 für die Haltepunkte.
 
+## Tempo und Haltepunkte
+
+Rechts unter „Ablauf“ steht das **Tempo der Animation**: 2 läuft doppelt so schnell, 0,5 halb so schnell (0,25 bis
+4; eintippen, auch mit Komma, oder einen der Knöpfe 0,5× … 2× drücken). Darunter steht, was dabei herauskommt
+(„Dauer: 490 → 306 Bilder“). Haltepunkte, Untertitel-Zeitpunkte und Sprünge werden mitgerechnet, der Folien-Code
+bleibt unverändert; 1× stellt genau den ursprünglichen Ablauf wieder her. Gespeichert wird es in `content.json` als
+`tempo` der Szene: `dur`, `stops`, `captions[].at` und die Sprünge stehen dort schon umgerechnet, `base` behält die
+ursprünglichen Bildnummern, in denen der Code der Szene zählt. Die Laufzeit gibt der Szene ihre ursprünglichen Zahlen
+und lässt ihre Uhr entsprechend schneller oder langsamer laufen. Beim Umbauen sieht die KI nur die ursprünglichen
+Zahlen, danach wird das Tempo wieder angewandt.
+
+**Haltepunkte** setzt man dort, wo man gerade ist: in der Zeitleiste hinklicken oder abspielen und anhalten, dann
+„+ Haltepunkt“ (Taste `S`). Das ✕ in der Abschnittsliste entfernt den Haltepunkt am Ende dieses Abschnitts. Die
+Bildnummern selbst (Dauer, Haltepunkte) stehen eingeklappt unter „Bildnummern“ – von Hand selten nötig: Die Animation
+hängt im Code an festen Bildnummern, eine längere Dauer macht sie nicht langsamer, sondern hängt nur Zeit an.
+
 ## Abschnitte überspringen („Sprung“)
 
 Ein Abschnitt ist die Strecke zwischen zwei Haltepunkten einer Folie; die Anzeige unter dem Bild nennt ihn

@@ -1,4 +1,5 @@
 import {execFile, execFileSync, spawn} from 'node:child_process';
+import {naturalScene, setTempo} from './runtime/tempo';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1719,6 +1720,34 @@ function positionNote(sc: {dur: number; stops?: number[]; captions?: {at: number
   return `\n${lines.join('\n')}`;
 }
 
+/** Takes the tempo out of every scene of content.json (natural numbers); returns the tempos for retempo. */
+function untempo(file: string): Record<string, number> {
+  const tempos: Record<string, number> = {};
+  try {
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const [id, sc] of Object.entries<any>(json.scenes ?? {})) {
+      if (!sc.tempo || sc.tempo === 1) continue;
+      tempos[id] = sc.tempo;
+      json.scenes[id] = naturalScene(sc);
+    }
+    if (Object.keys(tempos).length) fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  } catch {
+    // unreadable: nothing to do
+  }
+  return tempos;
+}
+/** Applies the tempos again after a rebuild (to the scenes that still exist). */
+function retempo(file: string, tempos: Record<string, number>) {
+  if (!Object.keys(tempos).length) return;
+  try {
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const [id, t] of Object.entries(tempos)) if (json.scenes?.[id] && !json.scenes[id].tempo) setTempo(json.scenes[id], t);
+    fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  } catch {
+    // content.json broken by the rebuild: checkContent reports it
+  }
+}
+
 /**
  * Sections in which only new text appears get the jump (scripts/spruenge.mjs --write): after a rebuild for its slide,
  * after creating for all slides, and from the presenter for all ("Check jumps"). `set`: automatic jumps per scene.
@@ -1774,6 +1803,11 @@ function startRebuild(instruction: string, sceneId: string, lang: Lang, frame: n
   job.target = inhaltSrc();
   job.presentation = real(inhaltDir());
   job.backup = saveVersion(job.presentation, {kind: 'rebuild', instruction, scene: String(content.scenes[sceneId]?.name ?? sceneId)});
+  // Scenes with a tempo: during the rebuild content.json shows their natural numbers – the ones the scene code counts
+  // in –, afterwards the tempo is applied again (see runtime/tempo.ts)
+  const tempos = untempo(contentFile());
+  if (frame !== null && tempos[sceneId]) frame = Math.round(frame * tempos[sceneId]);
+  if (tempos[sceneId]) content.scenes[sceneId] = naturalScene(content.scenes[sceneId]);
 
   // If the content lives outside the project (linked), Claude needs the real path.
   const realDir = real(inhaltDir());
@@ -1795,6 +1829,7 @@ function startRebuild(instruction: string, sceneId: string, lang: Lang, frame: n
     codex: {write: [path.join(realDir, 'src')], read: [realDir], web: hosts.size > 0, dir: realDir, hosts: [...hosts]},
     cwd: root,
     done: () => {
+      retempo(file, tempos);
       // check: valid JSON and error-free types
       checkContent(file);
       typeCheck(null, async (out) => {

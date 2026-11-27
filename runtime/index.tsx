@@ -5,6 +5,7 @@
  * the presenter maps that name to this file too (vite.config.mts, tsconfig.json).
  */
 import React, {createContext, forwardRef, useContext} from 'react';
+import {naturalScene, type Timed} from './tempo';
 
 export {Player} from './Player';
 export type {PlayerRef} from './Player';
@@ -13,6 +14,8 @@ export type {BarChartProps, LineChartProps, LineSeries, PieChartProps, Num} from
 export {ThreeCanvas, THREE} from './three';
 export type {ThreeContext} from './three';
 export {Model3D} from './model3d';
+export {setTempo, naturalScene, TEMPO_MIN, TEMPO_MAX} from './tempo';
+export type {TempoBase} from './tempo';
 export type {Model3DObjects} from './model3d';
 
 /* ── Timeline ─────────────────────────────────────────────────────────────── */
@@ -106,6 +109,24 @@ const SeriesSequence: React.FC<SeriesSequenceProps> = () => {
   throw new Error('Series.Sequence can only be used directly inside <Series>.');
 };
 
+/** Lets the children's clock run `factor` times as fast (a scene with a tempo, see tempo.ts). */
+const Tempo: React.FC<{factor: number; children?: React.ReactNode}> = ({factor, children}) => {
+  const t = useTimeline();
+  return <TimelineCtx.Provider value={{...t, frame: t.frame * factor}}>{children}</TimelineCtx.Provider>;
+};
+
+/**
+ * A scene element (<C dur c={c} …/>, as every Video.tsx writes it) whose content `c` has a tempo: it gets its natural
+ * numbers (dur, stops, caption times) and a clock that runs faster or slower – the scene code stays as it is.
+ */
+const withTempo = (inner: React.ReactNode) => {
+  if (!React.isValidElement(inner)) return inner;
+  const c = (inner.props as {c?: Timed}).c;
+  if (!c?.tempo || c.tempo === 1) return inner;
+  const n = naturalScene(c);
+  return <Tempo factor={c.tempo}>{React.cloneElement(inner as React.ReactElement<any>, {c: n, dur: n.dur})}</Tempo>;
+};
+
 /** Plays its Series.Sequence children one after the other. */
 export const Series: React.FC<{children?: React.ReactNode}> & {Sequence: React.FC<SeriesSequenceProps>} = ({children}) => {
   let start = 0;
@@ -117,7 +138,7 @@ export const Series: React.FC<{children?: React.ReactNode}> & {Sequence: React.F
     start = from + durationInFrames;
     return (
       <Sequence key={child.key} from={from} durationInFrames={durationInFrames} {...rest}>
-        {inner}
+        {withTempo(inner)}
       </Sequence>
     );
   });

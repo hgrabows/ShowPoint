@@ -280,6 +280,21 @@ The timeline under the picture has two parts. **Left** are all slides of the pre
 **Right** (one quarter) are the sections of the current slide – with stops (yellow), jump hatching and the
 playhead. A click into either bar goes to that position. This keeps room for the stops even with many slides.
 
+## Tempo and stops
+
+Under "Timing" on the right is the **tempo of the animation**: 2 plays twice as fast, 0.5 half as fast (0.25 to 4;
+type it, or press one of the buttons 0.5× … 2×). Below it is the result ("Duration: 490 → 306 frames"). Stops, caption
+times and jumps are converted too, the slide code stays unchanged; 1× restores exactly the original timing. It is
+stored in `content.json` as `tempo` of the scene: `dur`, `stops`, `captions[].at` and the jumps are already converted
+there, `base` keeps the original frame numbers the scene code counts in. The runtime hands the scene its original
+numbers and lets its clock run faster or slower. During a rebuild the AI sees only the original numbers; afterwards the
+tempo is applied again.
+
+**Stops** are set where you are: click into the timeline or play and pause, then "+ Stop" (key `S`). The ✕ in the list
+of sections removes the stop at the end of that section. The frame numbers themselves (duration, stops) are folded
+away under "Frame numbers" – rarely needed by hand: the animation is tied to fixed frame numbers in the code, a longer
+duration does not slow it down but only adds time at the end.
+
 ## Skipping sections ("Jump")
 
 A section is the stretch between two stops of a slide; the line under the picture names it ("Section 2/6"). Under

@@ -1,7 +1,7 @@
 import {T, LangSwitch, langCss} from './i18n';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Player, PlayerRef} from '../runtime';
+import {Player, PlayerRef, setTempo, TEMPO_MIN, TEMPO_MAX} from '../runtime';
 import {Content, SceneContent, sceneStarts, totalFrames} from './types';
 import {Ask, askCss} from './Ask';
 import {Rebuild, RebuildState, rebuildCss} from './Rebuild';
@@ -89,7 +89,7 @@ select{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;bord
 .libs-warn{color:#ffb020}
 .libs-hint{margin-top:6px;color:#5d6a92}
 .libs.vers,.libs.design,.libs.export{margin-top:10px}
-.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
+.tempo-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tempo-row input{width:4.5em;flex:none}.tempo-row button{padding:3px 8px;font-size:12px}.tempo-row button.on{outline:1px solid #8b6cff}.tempo-hint{margin:4px 0 10px}.sec-del{flex:none;margin-left:2px;padding:0 6px;font-size:11px;line-height:18px;background:transparent;border:none;color:#5d6a92;cursor:pointer}.sec-del:hover{color:#f87171}.libs.numbers{margin:6px 0 10px}.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
 .export-row button{flex:none;min-width:9.5em}
 .export-gif{margin:2px 0 4px calc(9.5em + 10px)}
 .export-gif label.chk{margin-top:6px}
@@ -1148,21 +1148,11 @@ const App: React.FC = () => {
         ))}
 
         <h3>{T.timing}</h3>
-        <label>{T.durLabel}</label>
-        <input
-          type="number"
-          value={sc.dur}
-          onChange={(e) => scene((s) => (s.dur = Math.max(30, Number(e.target.value) || 30)))}
-        />
-        <label>{T.stopsLabel}</label>
-        <StopsInput
-          key={id + sc.stops.join(',')}
-          stops={sc.stops}
-          onChange={(v) => scene((s) => {
-            s.stops = v;
-            cleanSkip(s);
-          })}
-        />
+        <label title={T.tempoTitle}>{T.tempoLabel}</label>
+        <TempoInput key={id + (sc.tempo ?? 1)} tempo={sc.tempo ?? 1} onChange={(t) => scene((s) => setTempo(s, t))} />
+        <div className="libs-hint tempo-hint">
+          {sc.base && sc.base.dur !== sc.dur ? T.tempoDur(sc.base.dur, sc.dur) : T.durShort(sc.dur)}
+        </div>
         <label>{T.sectionsLabel}</label>
         <div className="jumps-row">
           <button onClick={checkJumps} disabled={jumps?.running || !!rb?.running} title={T.jumpsTitle}>
@@ -1193,10 +1183,45 @@ const App: React.FC = () => {
                   />
                   {T.skipLabel}
                 </label>
+                {end < sc.dur ? (
+                  <button
+                    className="sec-del"
+                    title={T.stopDelTitle(end)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      scene((s) => {
+                        s.stops = s.stops.filter((x) => x !== end);
+                        cleanSkip(s);
+                      });
+                    }}
+                  >
+                    ✕
+                  </button>
+                ) : null}
               </div>
             );
           })}
         </div>
+        <div className="libs-hint">{T.stopAddHint}</div>
+        {/* the frame numbers themselves: rarely needed by hand */}
+        <details className="libs numbers">
+          <summary>{T.numbersSummary}</summary>
+          <label>{T.durLabel}</label>
+          <input
+            type="number"
+            value={sc.dur}
+            onChange={(e) => scene((s) => (s.dur = Math.max(30, Number(e.target.value) || 30)))}
+          />
+          <label>{T.stopsLabel}</label>
+          <StopsInput
+            key={id + sc.stops.join(',')}
+            stops={sc.stops}
+            onChange={(v) => scene((s) => {
+              s.stops = v;
+              cleanSkip(s);
+            })}
+          />
+        </details>
         <Libraries builtins={pres?.builtins ?? []} packages={pres?.packages ?? []} specs={pres?.specs ?? []} />
         <DesignPanel
           design={pres?.design}
@@ -1329,6 +1354,36 @@ const ovLayout = (durs: number[], width: number, cur: number) => {
 };
 
 const sectionBounds = (sc: SceneContent) => [0, ...[...new Set(sc.stops.filter((s) => s > 0 && s < sc.dur))].sort((a, b) => a - b), sc.dur];
+
+/** Tempo of a scene: any factor (comma or point), applied on Enter or when leaving the field, or one of the buttons. */
+const TEMPO_PRESETS = [0.5, 0.75, 1, 1.5, 2];
+const TempoInput: React.FC<{tempo: number; onChange: (t: number) => void}> = ({tempo, onChange}) => {
+  const [text, setText] = useState(String(tempo).replace('.', T.decimal));
+  const commit = () => {
+    const t = Number(text.replace(',', '.'));
+    if (!Number.isFinite(t) || t <= 0) return setText(String(tempo).replace('.', T.decimal));
+    const c = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, t));
+    if (c !== tempo) onChange(c);
+    setText(String(c).replace('.', T.decimal));
+  };
+  return (
+    <div className="tempo-row">
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+        inputMode="decimal"
+      />
+      <span>×</span>
+      {TEMPO_PRESETS.map((p) => (
+        <button key={p} className={p === tempo ? 'on' : ''} onClick={() => p !== tempo && onChange(p)}>
+          {String(p).replace('.', T.decimal)}×
+        </button>
+      ))}
+    </div>
+  );
+};
 
 /** Drop "jump" marks whose section no longer exists (its stop was removed). */
 const cleanSkip = (sc: SceneContent) => {
