@@ -58,7 +58,7 @@ button.primary{background:#8b6cff;border-color:#8b6cff;color:#fff;font-weight:60
 .head{position:absolute;top:0;width:2px;height:100%;background:#fff;pointer-events:none}
 .panel{width:430px;flex-shrink:0;border-left:1px solid #2e3a63;background:#11162a;overflow-y:auto;padding:16px}
 .panel h2{font-size:16px;margin:0 0 4px}
-.panel h3{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#8b6cff;margin:20px 0 8px}
+.panel details.ablauf>summary{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#8b6cff;margin:20px 0 8px;cursor:pointer;font-weight:700}.panel h3{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#8b6cff;margin:20px 0 8px}
 label{display:block;color:#9aa6c7;font-size:12px;margin:10px 0 4px}
 textarea,input{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;border-radius:8px;padding:8px;font:inherit;resize:vertical}
 textarea:focus,input:focus{outline:none;border-color:#8b6cff}
@@ -89,7 +89,7 @@ select{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;bord
 .libs-warn{color:#ffb020}
 .libs-hint{margin-top:6px;color:#5d6a92}
 .libs.vers,.libs.design,.libs.export{margin-top:10px}
-.tempo-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tempo-row input{width:4.5em;flex:none}.tempo-row button{padding:3px 8px;font-size:12px}.tempo-row button.on{outline:1px solid #8b6cff}.tempo-hint{margin:4px 0 10px}.sec-del{flex:none;margin-left:2px;padding:0 6px;font-size:11px;line-height:18px;background:transparent;border:none;color:#5d6a92;cursor:pointer}.sec-del:hover{color:#f87171}.libs.numbers{margin:6px 0 10px}.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
+.tempo-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tempo-row input{width:4.5em;flex:none}.tempo-row button{padding:3px 8px;font-size:12px}.tempo-row button.on{outline:1px solid #8b6cff}.tempo-row button.tempo-all{background:none;border:0;padding:0 2px;margin-left:4px;color:#a99bff;font-size:11px;text-decoration:underline;cursor:pointer;outline:none}.tempo-hint{margin:4px 0 10px}.sec-del{flex:none;margin-left:2px;padding:0 6px;font-size:11px;line-height:18px;background:transparent;border:none;color:#5d6a92;cursor:pointer}.sec-del:hover{color:#f87171}.libs.numbers{margin:6px 0 10px}.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
 .export-row button{flex:none;min-width:9.5em}
 .export-gif{margin:2px 0 4px calc(9.5em + 10px)}
 .export-gif label.chk{margin-top:6px}
@@ -221,6 +221,13 @@ const App: React.FC = () => {
       .then((r) => r.json())
       .then(setContent);
   }, []);
+  const [ablaufOpen, setAblaufOpen] = useState(() => {
+    try {
+      return localStorage.getItem('ablauf-open') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   creatingRef.current = creating;
@@ -1147,9 +1154,29 @@ const App: React.FC = () => {
           </div>
         ))}
 
-        <h3>{T.timing}</h3>
+        {/* timing: folded away like Export – open or closed is remembered in this browser */}
+        <details
+          className="ablauf"
+          open={ablaufOpen}
+          onToggle={(e) => {
+            const open = (e.currentTarget as HTMLDetailsElement).open;
+            setAblaufOpen(open);
+            try {
+              localStorage.setItem('ablauf-open', open ? '1' : '');
+            } catch {}
+          }}
+        >
+        <summary>{T.timing}</summary>
         <label title={T.tempoTitle}>{T.tempoLabel}</label>
-        <TempoInput key={id + (sc.tempo ?? 1)} tempo={sc.tempo ?? 1} onChange={(t) => scene((s) => setTempo(s, t))} />
+        <TempoInput
+          key={id + (sc.tempo ?? 1)}
+          tempo={sc.tempo ?? 1}
+          onChange={(t) => scene((s) => setTempo(s, t))}
+          // the whole presentation faster or slower: every slide gets this tempo
+          onAll={content.order.some((k) => (content.scenes[k].tempo ?? 1) !== (sc.tempo ?? 1))
+            ? () => edit((c) => c.order.forEach((k) => setTempo(c.scenes[k], sc.tempo ?? 1)))
+            : undefined}
+        />
         <div className="libs-hint tempo-hint">
           {sc.base && sc.base.dur !== sc.dur ? T.tempoDur(sc.base.dur, sc.dur) : T.durShort(sc.dur)}
         </div>
@@ -1221,6 +1248,7 @@ const App: React.FC = () => {
               cleanSkip(s);
             })}
           />
+        </details>
         </details>
         <Libraries builtins={pres?.builtins ?? []} packages={pres?.packages ?? []} specs={pres?.specs ?? []} />
         <DesignPanel
@@ -1357,7 +1385,7 @@ const sectionBounds = (sc: SceneContent) => [0, ...[...new Set(sc.stops.filter((
 
 /** Tempo of a scene: any factor (comma or point), applied on Enter or when leaving the field, or one of the buttons. */
 const TEMPO_PRESETS = [0.5, 0.75, 1, 1.5, 2];
-const TempoInput: React.FC<{tempo: number; onChange: (t: number) => void}> = ({tempo, onChange}) => {
+const TempoInput: React.FC<{tempo: number; onChange: (t: number) => void; onAll?: () => void}> = ({tempo, onChange, onAll}) => {
   const [text, setText] = useState(String(tempo).replace('.', T.decimal));
   const commit = () => {
     const t = Number(text.replace(',', '.'));
@@ -1381,6 +1409,11 @@ const TempoInput: React.FC<{tempo: number; onChange: (t: number) => void}> = ({t
           {String(p).replace('.', T.decimal)}×
         </button>
       ))}
+      {onAll ? (
+        <button className="linkish tempo-all" onClick={onAll} title={T.tempoAllTitle(String(tempo).replace('.', T.decimal))}>
+          {T.tempoAll}
+        </button>
+      ) : null}
     </div>
   );
 };

@@ -284,8 +284,9 @@ für die Haltepunkte.
 
 ## Tempo und Haltepunkte
 
-Rechts unter „Ablauf“ steht das **Tempo der Animation**: 2 läuft doppelt so schnell, 0,5 halb so schnell (0,25 bis
-4; eintippen, auch mit Komma, oder einen der Knöpfe 0,5× … 2× drücken). Darunter steht, was dabei herauskommt
+Rechts unter „Ablauf“ (aufklappen) steht das **Tempo der Animation**: 2 läuft doppelt so schnell, 0,5 halb so schnell (0,25 bis
+4; eintippen, auch mit Komma, oder einen der Knöpfe 0,5× … 2× drücken). **„für alle Folien“** daneben übernimmt das
+Tempo der gezeigten Folie für die ganze Präsentation (zurück: 1× einstellen und wieder „für alle Folien“). Darunter steht, was dabei herauskommt
 („Dauer: 490 → 306 Bilder“). Haltepunkte, Untertitel-Zeitpunkte und Sprünge werden mitgerechnet, der Folien-Code
 bleibt unverändert; 1× stellt genau den ursprünglichen Ablauf wieder her. Gespeichert wird es in `content.json` als
 `tempo` der Szene: `dur`, `stops`, `captions[].at` und die Sprünge stehen dort schon umgerechnet, `base` behält die

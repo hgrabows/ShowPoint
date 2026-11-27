@@ -282,8 +282,9 @@ playhead. A click into either bar goes to that position. This keeps room for the
 
 ## Tempo and stops
 
-Under "Timing" on the right is the **tempo of the animation**: 2 plays twice as fast, 0.5 half as fast (0.25 to 4;
-type it, or press one of the buttons 0.5× … 2×). Below it is the result ("Duration: 490 → 306 frames"). Stops, caption
+Under "Timing" on the right (fold it out) is the **tempo of the animation**: 2 plays twice as fast, 0.5 half as fast (0.25 to 4;
+type it, or press one of the buttons 0.5× … 2×). **"for all slides"** next to them gives the whole presentation the
+tempo of the slide shown (back: set 1× and "for all slides" again). Below it is the result ("Duration: 490 → 306 frames"). Stops, caption
 times and jumps are converted too, the slide code stays unchanged; 1× restores exactly the original timing. It is
 stored in `content.json` as `tempo` of the scene: `dur`, `stops`, `captions[].at` and the jumps are already converted
 there, `base` keeps the original frame numbers the scene code counts in. The runtime hands the scene its original
