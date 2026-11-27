@@ -63,7 +63,9 @@ under **"AI"**, or in `.env` with `KI=`. The choice applies to everything until 
 
 Right below you choose the **model** and the **reasoning effort** – separately for "Ask about slide" and for "Rebuild
 slide"/"New presentation". The presenter asks the program itself for the model list (`codex debug models`,
-`agy models`; for Claude Code the families Opus, Sonnet, Haiku), so it matches your account and version. "Default"
+`agy models`), so it matches your account and version. Claude Code has no such command; it lists the families Opus,
+Fable, Sonnet, Haiku (always the newest model of the family), and under **"Other model …"** you type a full model id,
+e.g. `claude-opus-4-6` for a specific, also older version. ShowPoint tries it with a short question before storing it. "Default"
 lets the program decide. More effort is more thorough, but slower and uses more of your quota – for asking "low" is
 usually enough, for rebuilding "medium" to "high". The choice is stored in `.env` (keys in the table) and applies from
 the next question. ShowPoint does not use the settings of the Codex CLI itself (`/model`, `~/.codex/config.toml`).
@@ -77,6 +79,12 @@ With Custom the model is fixed in `.env`.
 | `custom` | Codex CLI, pointed at your own provider | `LLM_BASE_URL` and `LLM_API_KEY` | `LLM_MODEL`, `LLM_REASONING_EFFORT` |
 
 Empty = automatic: Claude Code, or Codex if only that is installed. So you need only one of the programs.
+
+With `codex` and `custom` ShowPoint switches off the Codex extras a slide does not need: above all the apps of the
+ChatGPT account (Gmail, Google Drive, calendar …), plus plugins, sub-agents and image generation. Their descriptions
+alone would be about 75,000 tokens per request – a local model would need minutes just to read them – and while
+rebuilding, the AI should not reach your mail. A local model (e.g. via Ollama) must call tools reliably; smaller models
+often answer with text only, and the presentation stays empty.
 
 **The settings file `.env`.** It lies in the ShowPoint folder and holds your own settings: which AI, model and effort,
 the Custom provider and the chosen presentation. It is optional – without it everything runs with the defaults, and

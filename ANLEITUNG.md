@@ -64,8 +64,10 @@ unter **„KI“** oder in der `.env` mit `KI=`. Die Wahl gilt für alles, bis d
 
 Direkt darunter wählst du **Modell** und **Denkaufwand** (Reasoning Effort) – getrennt für „Frage zur Folie“ und für
 „Folie umbauen“/„Neue Präsentation“. Die Modellliste fragt der Präsentator beim Programm selbst ab (`codex debug
-models`, `agy models`; bei Claude Code die Familien Opus, Sonnet, Haiku), sie passt also zu deinem Konto und deiner
-Version. „Standard“ lässt das Programm entscheiden. Mehr Denkaufwand ist gründlicher, aber langsamer und verbraucht
+models`, `agy models`), sie passt also zu deinem Konto und deiner Version. Claude Code hat keinen solchen Befehl; dort
+stehen die Familien Opus, Fable, Sonnet, Haiku (immer das neueste Modell der Familie), und unter **„Anderes Modell …“**
+trägst du eine volle Modell-ID ein, etwa `claude-opus-4-6` für eine bestimmte, auch ältere Version. ShowPoint probiert
+sie vor dem Speichern mit einer kurzen Frage aus. „Standard“ lässt das Programm entscheiden. Mehr Denkaufwand ist gründlicher, aber langsamer und verbraucht
 mehr vom Kontingent – für Fragen reicht meist „niedrig“, für Umbauen „mittel“ bis „hoch“. Die Auswahl landet in der
 `.env` (Schlüssel in der Tabelle) und gilt ab der nächsten Frage. Die Einstellungen in der Codex-CLI selbst
 (`/model`, `~/.codex/config.toml`) nutzt ShowPoint nicht. Bei Custom steht das Modell fest in der `.env`.
@@ -78,6 +80,12 @@ mehr vom Kontingent – für Fragen reicht meist „niedrig“, für Umbauen „
 | `custom` | Codex-CLI, umgestellt auf einen eigenen Anbieter | `LLM_BASE_URL` und `LLM_API_KEY` | `LLM_MODEL`, `LLM_REASONING_EFFORT` |
 
 Leer = automatisch: Claude Code, oder Codex, wenn nur das installiert ist. Man braucht also nur eines der Programme.
+
+Bei `codex` und `custom` schaltet ShowPoint die Zusatzfunktionen von Codex ab, die eine Folie nicht braucht: vor allem
+die Apps des ChatGPT-Kontos (Gmail, Google Drive, Kalender …), dazu Plugins, Unteragenten und Bilderzeugung. Allein ihre
+Beschreibungen wären sonst rund 75 000 Token je Anfrage – ein lokales Modell bräuchte Minuten, nur um sie zu lesen –, und
+beim Umbauen soll die KI nicht an deine Post kommen. Ein lokales Modell (z. B. über Ollama) muss Werkzeuge zuverlässig
+aufrufen können; kleinere Modelle antworten oft nur mit Text, dann bleibt die Präsentation leer.
 
 **Die Einstellungsdatei `.env`.** Sie liegt im ShowPoint-Ordner und enthält deine eigenen Einstellungen: welche KI,
 Modell und Effort, den Custom-Anbieter und die gewählte Präsentation. Sie ist freiwillig – ohne sie läuft alles mit den

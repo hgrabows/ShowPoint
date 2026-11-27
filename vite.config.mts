@@ -411,7 +411,9 @@ const presentationInfo = () => ({
 
 // ── Model and reasoning effort of the chosen AI, chosen in the presenter and stored in .env ─────────────────────────
 // The lists come from the programs themselves (codex debug models, agy models), so they match the user's account and
-// version; Claude Code takes aliases that always mean the newest model of the family. Kept for ten minutes.
+// version; Claude Code has no such command, so it gets the family aliases (always the newest model of the family) and
+// any other model id may be typed in (“Other model …”), which is tried once with a tiny question before it is stored.
+// Kept for ten minutes.
 type ModelInfo = {id: string; name: string; note?: string; efforts?: string[]};
 const SETTING_KEYS: Record<Agent, {model: string; fragen: string; umbau: string}> = {
   claude: {model: 'CLAUDE_MODEL', fragen: 'CLAUDE_EFFORT_FRAGEN', umbau: 'CLAUDE_EFFORT_UMBAU'},
@@ -429,6 +431,7 @@ async function modelList(agent: Agent): Promise<ModelInfo[]> {
   if (agent === 'claude') {
     list = [
       {id: 'opus', name: 'Opus', note: 'most capable, slower'},
+      {id: 'fable', name: 'Fable', note: 'very capable'},
       {id: 'sonnet', name: 'Sonnet', note: 'balanced'},
       {id: 'haiku', name: 'Haiku', note: 'fast, simpler tasks'},
     ];
@@ -474,13 +477,30 @@ async function agentSettings() {
     defaultModel: agent === 'claude' ? 'sonnet' : '',
   };
 }
+// A typed-in Claude model id: one short question with it, so a typo shows up here and not at the next real task
+const probedModels = new Set<string>();
+async function probeClaudeModel(id: string) {
+  if (!/^[A-Za-z0-9][\w.:@/-]*(\[\w+\])?$/.test(id)) throw new Error(`Not a model id: ${id}`);
+  if (probedModels.has(id)) return;
+  if (!hasCmd('claude')) throw new Error('The claude command was not found.');
+  const msg = await new Promise<string>((resolve) =>
+    execFile('claude', ['-p', '--model', id, 'Reply with OK only.'], {cwd: os.tmpdir(), timeout: 90000, maxBuffer: 1 << 20}, (e, out, err) =>
+      resolve(e ? String(out || err || e.message).trim().split('\n').filter(Boolean).pop() || 'failed' : ''),
+    ),
+  );
+  if (msg) throw new Error(`${id}: ${msg}`);
+  probedModels.add(id);
+}
 async function saveSetting(which: string, value: string) {
   const agent = currentAgent();
   const keys = SETTING_KEYS[agent];
   const v = String(value ?? '').trim();
   if (which === 'model') {
     if (agent === 'custom') throw new Error('The model of “Custom” is set in .env (LLM_MODEL).');
-    if (v && !(await modelList(agent)).some((m) => m.id === v)) throw new Error(`Unknown model: ${v}`);
+    if (v && !(await modelList(agent)).some((m) => m.id === v)) {
+      if (agent !== 'claude') throw new Error(`Unknown model: ${v}`);
+      await probeClaudeModel(v);
+    }
     saveEnv(keys.model, v);
   } else if (which === 'fragen' || which === 'umbau') {
     if (v && !effortsOf(agent).includes(v)) throw new Error(`Unknown effort: ${v}`);
@@ -638,6 +658,12 @@ function askClaude(
  */
 const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 /**
+ * Codex functions a ShowPoint run does not need. Above all the apps of the ChatGPT account (Gmail, Google Drive,
+ * calendar …): their tool descriptions alone are about 75 000 tokens per request – a local model needs minutes just to
+ * read them – and the agent should not reach the user's mail while rebuilding a slide.
+ */
+const CODEX_OFF = ['apps', 'plugins', 'remote_plugin', 'multi_agent', 'goals', 'image_generation', 'skill_search', 'tool_suggest', 'browser_use', 'computer_use', 'in_app_browser'];
+/**
  * Model, effort and account for a Codex run. Normally the ChatGPT login of the Codex CLI and CODEX_MODEL / CODEX_EFFORT_…;
  * with KI=custom the provider from .env instead (it must offer the OpenAI "Responses" interface – Codex speaks no other).
  */
@@ -648,7 +674,11 @@ function codexAccount(kind: 'FRAGEN' | 'UMBAU') {
   const env: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^OPENAI_(API_KEY|BASE_URL|ORG)/.test(k)));
   const effort = String((custom ? fileEnv.LLM_REASONING_EFFORT : fileEnv[`CODEX_EFFORT_${kind}`]) ?? '').trim().toLowerCase();
   const model = custom ? fileEnv.LLM_MODEL : fileEnv.CODEX_MODEL;
-  const args = [...(model ? ['-m', model] : []), ...(CODEX_EFFORTS.includes(effort) ? ['-c', `model_reasoning_effort="${effort}"`] : [])];
+  const args = [
+    ...(model ? ['-m', model] : []),
+    ...(CODEX_EFFORTS.includes(effort) ? ['-c', `model_reasoning_effort="${effort}"`] : []),
+    ...CODEX_OFF.flatMap((f) => ['-c', `features.${f}=false`]),
+  ];
   if (custom) {
     env.LLM_API_KEY = fileEnv.LLM_API_KEY;
     args.push('-c', 'model_provider="custom"', '-c', `model_providers.custom={name="Custom",base_url=${JSON.stringify(String(fileEnv.LLM_BASE_URL ?? '').replace(/\/+$/, ''))},env_key="LLM_API_KEY"}`);

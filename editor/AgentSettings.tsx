@@ -25,6 +25,9 @@ export const agentSettingsCss = `
 .as-row>span{color:#9aa6c7;font-size:12px;flex:none;width:9.5em;line-height:1.25}
 .as-row select{flex:1;min-width:0;padding:6px 8px;font-size:13px}
 .as-note{color:#7d89ad;font-size:11.5px;line-height:1.4;margin:-2px 0 2px}
+.as-other{display:flex;gap:6px;margin-left:calc(9.5em + 8px)}
+.as-other input{flex:1;min-width:0;padding:6px 8px;font-size:13px}
+.as-other button{flex:none;padding:5px 10px;font-size:12px}
 .as h4{margin:6px 0 0;color:#9aa6c7;font-size:12px;font-weight:600}
 `;
 
@@ -34,9 +37,13 @@ const post = (body: object) =>
 export const AgentSettings: React.FC<{agent: string; available: boolean}> = ({agent, available}) => {
   const [s, setS] = useState<Settings | null>(null);
   const [error, setError] = useState('');
+  // “Other model …” (Claude Code only): typed-in id, tried once by the server before it is stored
+  const [other, setOther] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     setS(null);
     setError('');
+    setOther(null);
     if (!available) return;
     let live = true;
     fetch('/api/agent-settings', {headers: {'X-Lang': lang}})
@@ -52,14 +59,19 @@ export const AgentSettings: React.FC<{agent: string; available: boolean}> = ({ag
 
   const save = async (which: string, value: string) => {
     setError('');
+    setBusy(true);
     try {
       const d = await post({which, value});
       setS(d);
       if (d.error) setError(T.settingFailed(d.error));
+      else if (which === 'model') setOther(null);
     } catch {
       setError(T.serverDown);
+    } finally {
+      setBusy(false);
     }
   };
+  const canOther = s.agent === 'claude';
   const note = (m: ModelInfo) => (s.agent === 'claude' ? T.claudeNotes[m.id] : m.note) ?? '';
   const current = s.models.find((m) => m.id === s.model);
   // efforts the chosen model supports (Codex says so per model), otherwise those of the program
@@ -83,7 +95,10 @@ export const AgentSettings: React.FC<{agent: string; available: boolean}> = ({ag
         <>
           <div className="as-row">
             <span>{T.modelLabel}</span>
-            <select value={s.model} onChange={(e) => save('model', e.target.value)}>
+            <select
+              value={other !== null ? '\u0000other' : s.model}
+              disabled={busy}
+              onChange={(e) => (e.target.value === '\u0000other' ? setOther(current ? '' : s.model) : (setOther(null), save('model', e.target.value)))}>
               <option value="">{T.modelDefault(s.defaultModel)}</option>
               {s.models.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -91,9 +106,26 @@ export const AgentSettings: React.FC<{agent: string; available: boolean}> = ({ag
                 </option>
               ))}
               {s.model && !current ? <option value={s.model}>{`${s.model} (${T.modelFromEnv})`}</option> : null}
+              {canOther ? <option value={'\u0000other'}>{T.modelOther}</option> : null}
             </select>
           </div>
-          {current && note(current) ? <div className="as-note">{note(current)}</div> : null}
+          {other !== null ? (
+            <>
+              <form
+                className="as-other"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (other.trim()) save('model', other.trim());
+                }}>
+                <input autoFocus value={other} disabled={busy} placeholder="claude-opus-4-6" onChange={(e) => setOther(e.target.value)} />
+                <button type="submit" disabled={busy || !other.trim()}>
+                  {busy ? T.modelChecking : T.modelUse}
+                </button>
+              </form>
+              <div className="as-note">{T.modelOtherHint}</div>
+            </>
+          ) : null}
+          {other === null && current && note(current) ?<div className="as-note">{note(current)}</div> : null}
           {!s.models.length ? <div className="as-note">{T.modelsNone}</div> : null}
         </>
       )}
