@@ -587,8 +587,10 @@ function askClaude(
 ) {
   const t = MSG[lang];
   const fileEnv = readEnv();
-  // Do not pass on variables of a surrounding Claude session, otherwise its login would not apply.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k)));
+  // Do not pass on variables of a surrounding Claude session, otherwise its login would not apply. The tools are
+  // already limited (--tools, --strict-mcp-config); the automatic memory of a Claude Code session in this folder stays
+  // out too – it belongs to the developer's work on ShowPoint, not to the slides.
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1'};
   const prompt = [
     ...history.map((m) => `${m.role === 'user' ? 'Earlier question' : 'Your earlier answer'}: ${m.content}`),
     history.length ? `New question: ${question}` : question,
@@ -1454,8 +1456,10 @@ function runAgy(o: Run) {
 function runClaude(o: Run) {
   const t = MSG[job.lang];
   const fileEnv = readEnv();
-  // Do not pass on variables of a surrounding Claude session, otherwise its login would not apply.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k)));
+  // Do not pass on variables of a surrounding Claude session, otherwise its login would not apply. The tools are
+  // already limited (--tools, --strict-mcp-config); the automatic memory of a Claude Code session in this folder stays
+  // out too – it belongs to the developer's work on ShowPoint, not to the slides.
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1'};
   const child = spawn(
     'claude',
     ['-p', '--model', fileEnv.CLAUDE_MODEL || 'sonnet', ...effortArgs(fileEnv.CLAUDE_EFFORT_UMBAU), '--append-system-prompt', o.system,

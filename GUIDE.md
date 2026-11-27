@@ -84,7 +84,8 @@ With `codex` and `custom` ShowPoint switches off the Codex extras a slide does n
 ChatGPT account (Gmail, Google Drive, calendar …), plus plugins, sub-agents and image generation. Their descriptions
 alone would be about 75,000 tokens per request – a local model would need minutes just to read them – and while
 rebuilding, the AI should not reach your mail. A local model (e.g. via Ollama) must call tools reliably; smaller models
-often answer with text only, and the presentation stays empty.
+often answer with text only, and the presentation stays empty. With `claude` the AI gets only the tools the task needs
+anyway, none of your own MCP servers and not Claude Code's automatic memory.
 
 **The settings file `.env`.** It lies in the ShowPoint folder and holds your own settings: which AI, model and effort,
 the Custom provider and the chosen presentation. It is optional – without it everything runs with the defaults, and

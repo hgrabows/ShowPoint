@@ -85,7 +85,9 @@ Bei `codex` und `custom` schaltet ShowPoint die Zusatzfunktionen von Codex ab, d
 die Apps des ChatGPT-Kontos (Gmail, Google Drive, Kalender …), dazu Plugins, Unteragenten und Bilderzeugung. Allein ihre
 Beschreibungen wären sonst rund 75 000 Token je Anfrage – ein lokales Modell bräuchte Minuten, nur um sie zu lesen –, und
 beim Umbauen soll die KI nicht an deine Post kommen. Ein lokales Modell (z. B. über Ollama) muss Werkzeuge zuverlässig
-aufrufen können; kleinere Modelle antworten oft nur mit Text, dann bleibt die Präsentation leer.
+aufrufen können; kleinere Modelle antworten oft nur mit Text, dann bleibt die Präsentation leer. Bei `claude` bekommt
+die KI ohnehin nur die Werkzeuge, die der Auftrag braucht, keine eigenen MCP-Server und nicht das automatische Gedächtnis
+von Claude Code.
 
 **Die Einstellungsdatei `.env`.** Sie liegt im ShowPoint-Ordner und enthält deine eigenen Einstellungen: welche KI,
 Modell und Effort, den Custom-Anbieter und die gewählte Präsentation. Sie ist freiwillig – ohne sie läuft alles mit den
