@@ -50,6 +50,8 @@ const MSG = {
     contentDamaged: (msg: string) => `content.json ist beschädigt: ${msg}`,
     contentNoOrder: 'order/scenes fehlen',
     sceneMissing: (id: string) => `Szene „${id}“ steht in order, fehlt aber in scenes`,
+    sceneNotRegistered: (ids: string[]): string =>
+      `${ids.length === 1 ? 'Szene' : 'Szenen'} ${ids.map((i) => `„${i}“`).join(', ')} ${ids.length === 1 ? 'steht' : 'stehen'} in content.json, aber nicht in REG in src/Video.tsx – ${ids.length === 1 ? 'sie wird' : 'sie werden'} als Hinweis statt als Folie gezeigt. Eintragen: id: Komponente (und importieren).`,
     sceneFields: (id: string) => `Szene „${id}“: dur, stops, t oder lists fehlen`,
     typeOk: 'Typprüfung ohne Fehler.',
     typeErrors: (out: string) => `Typprüfung meldet Fehler:\n${out}`,
@@ -126,6 +128,8 @@ const MSG = {
     contentDamaged: (msg: string) => `content.json is damaged: ${msg}`,
     contentNoOrder: 'order/scenes missing',
     sceneMissing: (id: string) => `Scene "${id}" is in order but missing from scenes`,
+    sceneNotRegistered: (ids) =>
+      `${ids.length === 1 ? 'Scene' : 'Scenes'} ${ids.map((i) => `"${i}"`).join(', ')} ${ids.length === 1 ? 'is' : 'are'} in content.json but not in REG in src/Video.tsx – shown as a notice instead of a slide. Add id: Component (and import it).`,
     sceneFields: (id: string) => `Scene "${id}": dur, stops, t or lists missing`,
     typeOk: 'Type check passed.',
     typeErrors: (out: string) => `Type check reports errors:\n${out}`,
@@ -1547,6 +1551,19 @@ const checkContent = (file: string) => {
     }
   } catch (e) {
     push('error', t.contentDamaged((e as Error).message));
+  }
+  // every scene needs its component in REG (src/Video.tsx) – the type check cannot see a missing one
+  try {
+    const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const video = fs.readFileSync(path.join(path.dirname(file), 'Video.tsx'), 'utf8');
+    const reg = /\bREG\b[^=]*=\s*\{([\s\S]*?)\n\s*\};/.exec(video);
+    if (reg && Array.isArray(c.order)) {
+      const keys = new Set([...reg[1].matchAll(/^\s*['"]?([\w$-]+)['"]?\s*:/gm)].map((m) => m[1]));
+      const missing = c.order.filter((id: string) => !keys.has(id));
+      if (missing.length) push('error', t.sceneNotRegistered(missing));
+    }
+  } catch {
+    // no Video.tsx or unreadable content.json: reported above or by the type check
   }
 };
 

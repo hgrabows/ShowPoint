@@ -224,7 +224,8 @@ const REG: Record<string, React.FC<SceneProps>> = {
 ```
 
 Gezeigt wird nur, was in `content.json` unter `order` steht.
-Jede ID aus `order` muss aber in `REG` stehen, sonst bleibt das Bild leer bzw. es gibt einen Fehler.
+Jede ID aus `order` muss aber in `REG` stehen. Fehlt eine, zeigt der Präsentator an ihrer Stelle einen roten Hinweis
+(„Szene „…“ fehlt in REG“), und nach einem Umbau oder dem Erzeugen meldet das Protokoll die fehlenden IDs.
 
 ### 3. In `src/content.json` eintragen
 

@@ -119,8 +119,20 @@ const Tempo: React.FC<{factor: number; children?: React.ReactNode}> = ({factor, 
  * A scene element (<C dur c={c} …/>, as every Video.tsx writes it) whose content `c` has a tempo: it gets its natural
  * numbers (dur, stops, caption times) and a clock that runs faster or slower – the scene code stays as it is.
  */
-const withTempo = (inner: React.ReactNode) => {
+/**
+ * In place of a scene whose component is missing (an ID from content.json without an entry in REG of Video.tsx – the
+ * element then has no type): a notice instead of a crash of the whole presentation.
+ */
+const Unregistered: React.FC<{id: string}> = ({id}) => (
+  <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 120, background: '#2a1212', color: '#ffd7d7', fontFamily: 'system-ui, sans-serif'}}>
+    <div style={{fontSize: 56, fontWeight: 700}}>{`Szene „${id}“ fehlt in REG (src/Video.tsx)`}</div>
+    <div style={{fontSize: 34, marginTop: 24, opacity: 0.8}}>{`Scene "${id}" is not registered in REG (src/Video.tsx)`}</div>
+  </AbsoluteFill>
+);
+
+const withTempo = (inner: React.ReactNode, id: string) => {
   if (!React.isValidElement(inner)) return inner;
+  if (inner.type == null) return <Unregistered id={id} />;
   const c = (inner.props as {c?: Timed}).c;
   if (!c?.tempo || c.tempo === 1) return inner;
   const n = naturalScene(c);
@@ -138,7 +150,7 @@ export const Series: React.FC<{children?: React.ReactNode}> & {Sequence: React.F
     start = from + durationInFrames;
     return (
       <Sequence key={child.key} from={from} durationInFrames={durationInFrames} {...rest}>
-        {withTempo(inner)}
+        {withTempo(inner, String(child.key ?? '').replace(/^\.\$/, ''))}
       </Sequence>
     );
   });
