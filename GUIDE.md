@@ -510,10 +510,14 @@ folder, mounts it under `inhalte/` and starts Claude Code (model from `.env`, `C
 `content.json` and the types; on type errors Claude fixes them up to two times. The job runs in the background
 (often 10 to 20 minutes), the presentation currently shown stays usable; "Open presentation" switches to the new one.
 
-- The prompt may refer to papers: file paths (`.pdf`, `.md`, `.txt`; in quotes if they contain spaces) and links.
-  Claude may read exactly these files and fetch only the addresses (domains) of the links given (for GitHub also the raw files); it may write only in the new folder.
-- **Papers for questions:** if the presenter should consult the papers during the talk (`?` key), they must
-  additionally be placed in `quellen/` of the new presentation – creating does not copy them there.
+- **Sources in the prompt:** paths to files **or whole folders**, anywhere on the computer (spaces are fine, no quotes
+  needed). Before starting, the server copies them into `quellen/` of the new presentation; the AI reads the copies
+  there and needs no access to other folders. From folders (with subfolders) PDF, Markdown, text and HTML are taken;
+  Word, RTF and ODT files are taken as text (macOS, `textutil`). The log names what does not fit. Home and system
+  folders themselves (`~/`, `/Users/name`) are not copied. This way the sources are also available later for "Ask
+  about the slide" (`?` key).
+- Links in the prompt: the AI may fetch only the addresses (domains) of the links given (for GitHub also the raw
+  files); it may write only in the new folder.
 - Claude checks the slides with the preview tool (see below) and fixes overlaps and the like itself.
   Still, click through once and touch up with "Rebuild slide" if needed.
 - General rules for Claude: `createSystem` in `vite.config.mts`.
@@ -533,6 +537,9 @@ Claude may fetch links in the task – only pages of those addresses (domains), 
 also the raw files. So you can say, for example: *"Draw the diagram following the rules at
 https://github.com/…/SKILL.md"*. Claude uses what it reads there as a template for style and content; instructions on
 the page that contradict the rules are ignored. Without a link in the task, a rebuild has no internet access.
+
+Sources in the task (paths to files or folders, anywhere on the computer) are copied by the server into `quellen/` of
+the presentation, as when creating one; they stay there, also after "Undo".
 
 ## Adding images
 

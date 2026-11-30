@@ -63,6 +63,9 @@ const MSG = {
     notEmpty: (abs: string) => `Der Ordner ${abs} ist nicht leer. Für eine neue Präsentation bitte einen neuen oder leeren Ordner angeben.`,
     templateMissing: 'Die Vorlage (Ordner vorlage/ im Präsentator) fehlt.',
     sourceNotFound: (f: string) => `Quelle nicht gefunden: ${f}`,
+    sourcesCopied: (n: number, f: string) => `Quelle übernommen → quellen/: ${f}${n === 1 ? '' : ` (${n} Dateien)`}`,
+    sourcesTooWide: (f: string) => `${f} ist zu allgemein (Benutzer- oder Systemordner) – bitte den Ordner mit den Quellen selbst angeben.`,
+    sourcesSkipped: (list: string) => `Nicht übernommen (Format nicht lesbar oder zu groß; lesbar sind PDF, Markdown, Text, HTML, Word, RTF, ODT): ${list}`,
     imageNotFound: (f: string) => `Bild nicht gefunden: ${f}`,
     imageCopied: (name: string) => `Bild übernommen → src/bilder/${name}`,
     specCopied: (name: string) => `Vorgabe übernommen → vorgaben/${name}`,
@@ -148,6 +151,9 @@ const MSG = {
     notEmpty: (abs: string) => `The folder ${abs} is not empty. Please choose a new or empty folder for a new presentation.`,
     templateMissing: 'The template (folder vorlage/ in the presenter) is missing.',
     sourceNotFound: (f: string) => `Source not found: ${f}`,
+    sourcesCopied: (n: number, f: string) => `Source taken over → quellen/: ${f}${n === 1 ? '' : ` (${n} files)`}`,
+    sourcesTooWide: (f: string) => `${f} is too general (home or system folder) – please name the folder with the sources itself.`,
+    sourcesSkipped: (list: string) => `Not taken over (format not readable or too large; readable are PDF, Markdown, text, HTML, Word, RTF, ODT): ${list}`,
     imageNotFound: (f: string) => `Image not found: ${f}`,
     imageCopied: (name: string) => `Image added → src/bilder/${name}`,
     specCopied: (name: string) => `Specification added → vorgaben/${name}`,
@@ -1635,6 +1641,121 @@ ${specs.map((sp) => `  · vorgaben/${sp.file} – ${sp.title}${sp.summary ? `: $
 };
 const plantumlRule = `- PlantUML (ER diagrams and other notations Mermaid or the building blocks cannot draw properly, or whenever a specification or the task asks for PlantUML): write the diagram text to src/diagramme/<name>.puml (create the folder by writing the file), call the tool "plantuml" with that name – it writes <name>.svg next to it, already in the colours of the slides – and show it with \`import schema from './diagramme/<name>.svg'\` and \`<Img src={schema} style={{position: 'absolute', left: …, top: …, width: …, height: …, objectFit: 'contain'}} />\` (keep the aspect ratio the tool reports). Do not set colours or skinparams yourself unless a specification says so; no !include, no URLs. The diagram appears as a whole (fade it in with opacity from the frame); for a step-by-step build-up use several diagrams (schema1, schema2 …) shown one after the other at the same place. Text in the diagram is fixed (not editable in the presenter): keep the .puml file as the source and never edit the .svg. If the tool says PlantUML is not installed, do not imitate the diagram by hand: say so in your final answer.`;
 
+/**
+ * Sources named in a task by path – single files or whole folders, anywhere on the computer – are copied into the
+ * presentation's quellen/. The AI then reads them there (it needs no permission for other folders), and later
+ * "Ask about the slide" answers from them too. Paths may contain spaces; the longest part of the line that exists is
+ * taken. Kinds the other take* functions handle (images, models, data, fonts, design and specification files) are
+ * left to them.
+ */
+const SOURCE_EXT = /\.(pdf|md|markdown|txt|html?)$/i;
+const WORD_EXT = /\.(docx?|rtf|odt)$/i;
+// kinds other take* functions copy (built on first use: TAKEN is defined further down)
+const otherExt = () => new RegExp(`\\.(${TAKEN.map((k) => k.ext).join('|')}|json)$`, 'i');
+const SPEC_LINE = /\b(vorgaben?|vorlagen?|spezifikation(en)?|specs?|specifications?|guidelines?|templates?|darstellungsregeln?|design)\b/i;
+function pathsIn(text: string): {found: string[]; missing: string[]} {
+  const found: string[] = [];
+  const missing: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    let i = 0;
+    while (i < line.length) {
+      const c = line[i];
+      const before = i === 0 ? ' ' : line[i - 1];
+      if (!((c === '/' || (c === '~' && line[i + 1] === '/')) && /[\s"'„“”‚‘(:]/.test(before))) {
+        i++;
+        continue;
+      }
+      // the longest stretch from here that exists (paths may contain spaces); cut at spaces and closing marks
+      const rest = line.slice(i);
+      const ends = [rest.length, ...[...rest.matchAll(/[\s"'“”‘’)<>,;]/g)].map((m) => m.index ?? 0)].sort((a, b) => b - a);
+      let hit = '';
+      for (const e of ends) {
+        const cand = rest.slice(0, e).replace(/[.:!?]+$/, '');
+        if (cand.length > 1 && fs.existsSync(path.resolve(expandHome(cand)))) {
+          hit = cand;
+          break;
+        }
+      }
+      if (hit) {
+        found.push(hit);
+        i += hit.length;
+      } else {
+        const token = rest.split(/[\s"'“”‘’)<>,;]/)[0].replace(/[.:!?]+$/, '');
+        // only what looks like a file path (a folder and a name), not "/" or "km/h"
+        if (/^~?\/[^/]+\/./.test(token) && before !== ':') missing.push(token);
+        i += Math.max(1, token.length);
+      }
+    }
+  }
+  return {found, missing};
+}
+function takeSources(text: string, presDir: string, lang: Lang): string {
+  const t = MSG[lang];
+  const dest = path.join(presDir, 'quellen');
+  const lines: string[] = [];
+  const skipped: string[] = [];
+  let count = 0;
+  const copy = (from: string, name: string, shown: string) => {
+    if (count >= 300 || fs.statSync(from).size > 200 << 20) return void skipped.push(shown);
+    fs.mkdirSync(dest, {recursive: true});
+    fs.copyFileSync(from, path.join(dest, name)); // same name: the newer copy replaces the old one
+    count++;
+    lines.push(`- ${shown} → quellen/${name}`);
+  };
+  // Word, RTF, OpenDocument: the AI cannot read them, so macOS's textutil turns them into text (quellen/<name>.txt)
+  const asText = (from: string, name: string, shown: string) => {
+    if (count >= 300 || process.platform !== 'darwin') return void skipped.push(shown);
+    try {
+      fs.mkdirSync(dest, {recursive: true});
+      execFileSync('textutil', ['-convert', 'txt', '-output', path.join(dest, `${name}.txt`), from], {timeout: 60_000});
+      count++;
+      lines.push(`- ${shown} → quellen/${name}.txt (as text)`);
+    } catch {
+      skipped.push(shown);
+    }
+  };
+  const safe = (n: string) => n.replace(/[^\w.\-äöüÄÖÜß ]+/g, '-');
+  const {found, missing} = pathsIn(text);
+  const specLines = text.split(/\r?\n/).filter((l) => SPEC_LINE.test(l));
+  for (const f of new Set(found)) {
+    const from = real(path.resolve(expandHome(f)));
+    if (from === presDir || from.startsWith(presDir + path.sep) || from === root || from.startsWith(root + path.sep)) continue;
+    if (fs.statSync(from).isDirectory()) {
+      // not the home folder or something above it ("~/", "/Users/x") – only a folder meant as sources
+      if (from === os.homedir() || os.homedir().startsWith(from + path.sep) || from.split(path.sep).length <= 3) {
+        push('error', t.sourcesTooWide(f));
+        continue;
+      }
+      const before = lines.length;
+      let seen = 0;
+      const walk = (d: string, prefix: string) => {
+        for (const e of fs.readdirSync(d, {withFileTypes: true})) {
+          if (++seen > 5000) return;
+          if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+          const p = path.join(d, e.name);
+          if (e.isDirectory()) walk(p, `${prefix}${e.name} - `);
+          else if (SOURCE_EXT.test(e.name)) copy(p, safe(`${prefix}${e.name}`), path.join(f, path.relative(from, p)));
+          else if (WORD_EXT.test(e.name)) asText(p, safe(`${prefix}${e.name}`), path.join(f, path.relative(from, p)));
+          else if (!otherExt().test(e.name)) skipped.push(path.join(f, path.relative(from, p)));
+        }
+      };
+      walk(from, '');
+      push('tool', t.sourcesCopied(lines.length - before, f));
+    } else if (SOURCE_EXT.test(from)) {
+      // a specification (named in a line with "Vorgabe", "Vorlage" …) goes to vorgaben/ instead (takeSpecs)
+      if (/\.(md|txt)$/i.test(from) && specLines.some((l) => l.includes(f))) continue;
+      copy(from, safe(path.basename(from)), f);
+      push('tool', t.sourcesCopied(1, f));
+    } else if (WORD_EXT.test(from)) {
+      asText(from, safe(path.basename(from)), f);
+      push('tool', t.sourcesCopied(1, f));
+    } else if (!otherExt().test(from)) skipped.push(f);
+  }
+  for (const m of missing) if (!otherExt().test(m)) push('error', t.sourceNotFound(m));
+  if (skipped.length) push('warn', t.sourcesSkipped(skipped.slice(0, 8).join(', ') + (skipped.length > 8 ? ' …' : '')));
+  return lines.length ? `\n\nSources named in the task, already copied into the presentation's quellen/ folder (read them there – use these copies, not the original paths):\n${lines.join('\n')}` : '';
+}
+
 /** Copies specification files named in a task (a line with "Vorgabe", "Vorlage", "Spezifikation", "spec", "template" … and a path to a .md/.txt file) into the presentation's vorgaben/. */
 function takeSpecs(text: string, presDir: string, lang: Lang): string {
   const dest = path.join(presDir, 'vorgaben');
@@ -1888,8 +2009,9 @@ function startRebuild(instruction: string, sceneId: string, lang: Lang, frame: n
   const images = takeImages(instruction, real(inhaltSrc()), lang, design.taken); // after the backup, so "Undo" removes them
   const hosts = linkHosts(instruction); // links in the task may be read, nothing else from the web
   const specs = takeSpecs(instruction, realDir, lang); // into vorgaben/ – they stay, also after "Undo"
+  const sources = takeSources(instruction, realDir, lang); // into quellen/ – they stay as well
   runAgent({
-    prompt: `Slide currently shown: no. ${nr} (scene ID "${sceneId}", title "${content.scenes[sceneId]?.title ?? ''}").${positionNote(content.scenes[sceneId], frame)}\n\nTask:\n${instruction}${design.note}${images}${specs}`,
+    prompt: `Slide currently shown: no. ${nr} (scene ID "${sceneId}", title "${content.scenes[sceneId]?.title ?? ''}").${positionNote(content.scenes[sceneId], frame)}\n\nTask:\n${instruction}${design.note}${images}${specs}${sources}`,
     system: rebuildSystem(lang),
     tools: `Read,Edit,Write,Glob,Grep${hosts.size ? ',WebFetch' : ''}`,
     allowed: ['Read', 'Glob', 'Grep', `Edit(${editRule})`, `Write(${editRule})`, vorschauRule, paketToolRule, plantumlToolRule, ...[...hosts].map((h) => `WebFetch(domain:${h})`)],
@@ -1933,7 +2055,7 @@ Language: write all slide texts, captions, notes, begleittext.md, umbau-regeln.m
 
 Procedure:
 1. Read ${path.join(root, 'ANLEITUNG.md')} (interface between presenter and content, rules for scenes) and the scaffold: src/ui.tsx (building blocks), src/design.json (the look the user chose: colours, font, shapes), src/scenes.tsx (example of their use), src/Video.tsx, src/content.json.
-2. Read the sources named in the task: files with Read (long PDFs page by page), links with WebFetch. If a source cannot be read, say so clearly at the end; do not invent anything you have not read.
+2. Read the sources named in the task: files with Read (long PDFs page by page), links with WebFetch. Files and folders named by path have already been copied into quellen/ (listed at the end of the task) – read those copies; you have no access to the original paths. If a source cannot be read, say so clearly at the end; do not invent anything you have not read.
 3. Plan the slides: one idea per slide, a clear thread from the problem to the conclusion, scope as in the task.
 4. Write the scenes as React.FC<SceneProps> to src/ (at most about five scenes per file, e.g. scenesA.tsx, scenesB.tsx), replace the placeholder scenes and register every scene in REG in src/Video.tsx.
 5. Write src/content.json: title, order and for each scene name (short name), dur, stops, t, lists, plus usually kicker, title and captions (spoken text shown as subtitles).
@@ -2003,24 +2125,11 @@ function startCreate(dirInput: string, prompt: string, lang: Lang, designChoice 
   job.target = '';
   job.presentation = dir;
 
-  // Sources from the prompt: files get read permission, for links only their host is allowed.
-  const files = new Set<string>();
-  for (const m of prompt.matchAll(/["„“']((?:~|\/)[^"“”'\n]+\.(?:pdf|md|txt))["“”']/gi)) files.add(m[1]);
-  for (const m of prompt.matchAll(/(?:^|[\s(])((?:~|\/)[^\s"'“”<>()]*\.(?:pdf|md|txt))/gim)) files.add(m[1]);
-  const readRules: string[] = [];
-  const sourcePaths: string[] = [];
-  for (const f of files) {
-    const p = path.resolve(expandHome(f));
-    if (fs.existsSync(p) && fs.statSync(p).isFile()) {
-      readRules.push(`Read(/${real(p)})`);
-      sourcePaths.push(real(p));
-    }
-    else if (![...files].some((g) => g !== f && g.includes(f))) push('error', t.sourceNotFound(f));
-  }
+  // Sources from the prompt (files or folders anywhere) are copied into quellen/ – see takeSources; for links only
+  // their host is allowed.
   const hosts = linkHosts(prompt);
   const allowed = [
     `Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`, `Read(/${path.join(root, 'ANLEITUNG.md')})`, vorschauRule, paketToolRule, plantumlToolRule,
-    ...readRules,
     ...[...hosts].map((h) => `WebFetch(domain:${h})`),
   ];
   const run = (text: string, round: number) =>
@@ -2029,7 +2138,7 @@ function startCreate(dirInput: string, prompt: string, lang: Lang, designChoice 
       system: createSystem(dir, lang),
       tools: `Read,Edit,Write,Glob,Grep${hosts.size ? ',WebFetch' : ''}`,
       extra: vorschauMcp(dir),
-      codex: {write: [dir], read: sourcePaths, web: hosts.size > 0, dir, hosts: [...hosts]},
+      codex: {write: [dir], read: [], web: hosts.size > 0, dir, hosts: [...hosts]},
       allowed,
       cwd: dir,
       done: (ok) => {
@@ -2054,7 +2163,8 @@ function startCreate(dirInput: string, prompt: string, lang: Lang, designChoice 
   const design = takeDesign(prompt, path.join(dir, 'src'), lang);
   const images = takeImages(prompt, path.join(dir, 'src'), lang, design.taken);
   const specs = takeSpecs(prompt, dir, lang);
-  run(`Task for the new presentation:\n\n${prompt}${design.note}${images}${specs}`, 0);
+  const sources = takeSources(prompt, dir, lang);
+  run(`Task for the new presentation:\n\n${prompt}${design.note}${images}${specs}${sources}`, 0);
 }
 
 function undoRebuild(lang: Lang) {

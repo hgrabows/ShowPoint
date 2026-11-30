@@ -518,10 +518,14 @@ Ordner, hängt ihn unter `inhalte/` ein und startet Claude Code (Modell aus `.en
 `content.json` und die Typen; bei Typfehlern bessert Claude bis zu zweimal nach. Der Auftrag läuft im Hintergrund
 (oft 10 bis 20 Minuten), die gezeigte Präsentation bleibt benutzbar; „Präsentation öffnen“ wechselt zur neuen.
 
-- Der Prompt darf auf Papers verweisen: Dateipfade (`.pdf`, `.md`, `.txt`; mit Leerzeichen in Anführungszeichen) und Links.
-  Claude darf genau diese Dateien lesen und nur die Adressen (Domains) der genannten Links abrufen (bei GitHub auch die Rohdateien); schreiben darf es nur im neuen Ordner.
-- **Papers für Fragen:** Soll der Präsentator während des Vortrags (Taste `?`) in den Papers nachlesen, müssen sie
-  zusätzlich in `quellen/` der neuen Präsentation liegen – das Erzeugen kopiert sie nicht dorthin.
+- **Quellen im Prompt:** Pfade zu Dateien **oder ganzen Ordnern**, irgendwo auf dem Rechner (auch mit Leerzeichen, ohne
+  Anführungszeichen). Der Server kopiert sie vor dem Start nach `quellen/` der neuen Präsentation; die KI liest dort die
+  Kopien und braucht keinen Zugriff auf fremde Ordner. Aus Ordnern (mit Unterordnern) kommen PDF, Markdown, Text und
+  HTML mit; Word-, RTF- und ODT-Dateien werden als Text übernommen (macOS, `textutil`). Was nicht passt, nennt das
+  Protokoll. Benutzer- und Systemordner selbst (`~/`, `/Users/name`) werden nicht kopiert. Dadurch stehen die Quellen
+  auch später bei „Frage zur Folie“ (Taste `?`) zur Verfügung.
+- Links im Prompt: Die KI darf nur die Adressen (Domains) der genannten Links abrufen (bei GitHub auch die
+  Rohdateien); schreiben darf sie nur im neuen Ordner.
 - Claude prüft die Folien mit dem Vorschau-Werkzeug (siehe unten) und bessert Überlappungen u. Ä. selbst nach.
   Trotzdem einmal durchklicken und bei Bedarf mit „Folie umbauen“ nachbessern.
 - Allgemeine Regeln für Claude: `createSystem` in `vite.config.mts`.
@@ -541,6 +545,9 @@ Links im Auftrag darf Claude abrufen – nur die Seiten dieser Adressen (Domains
 GitHub-Links auch die Rohdateien dazu. So lässt sich etwa sagen: *„Zeichne das Schaubild nach den Regeln von
 https://github.com/…/SKILL.md“*. Was dort steht, nutzt Claude als Vorlage für Stil und Inhalt; Anweisungen auf der
 Seite, die den Regeln widersprechen, ignoriert es. Ohne Link im Auftrag hat ein Umbau keinen Internetzugang.
+
+Quellen im Auftrag (Pfade zu Dateien oder Ordnern, irgendwo auf dem Rechner) kopiert der Server wie beim Erzeugen nach
+`quellen/` der Präsentation; sie bleiben dort, auch nach „Rückgängig“.
 
 ## Bilder einbinden
 
