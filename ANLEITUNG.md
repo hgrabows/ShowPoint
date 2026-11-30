@@ -178,9 +178,9 @@ Welche Präsentation gezeigt wird, wählt man im Präsentator rechts oben unter 
 | `src/design.json` | Das Design der Präsentation: Farben, Schrift, Hintergrund, Formen. Gewählt und gewechselt im Präsentator, verfeinert per Auftrag. |
 | `runtime/` | Laufzeit: die Bausteine, die Szenen aus `'showpoint'` importieren (siehe unten), und der Player. |
 | `render/`, `scripts/stills.mjs` | Renderer: öffnet die Präsentation in einem unsichtbaren Chrome und fotografiert einzelne Bilder. |
-| `scripts/render.mjs`, `scripts/pdf.mjs`, `scripts/vorschau*.mjs` | Präsentator: rendert die gewählte Präsentation als Video bzw. PDF und erzeugt die Vorschaubilder für Claude. |
+| `scripts/render.mjs`, `scripts/pdf.mjs`, `scripts/handout.mjs`, `scripts/vorschau*.mjs` | Präsentator: rendert die gewählte Präsentation als Video bzw. PDF, druckt das Handout und erzeugt die Vorschaubilder für Claude. |
 | `editor/main.tsx` | Oberfläche des Präsentators. Die Anzeigenamen der Szenen kommen aus `content.json` (`name`). |
-| `vite.config.mts` | Server: `/api/content` (lesen/speichern), `/api/ask` (die `?`-Taste), `/api/rebuild` (Folie umbauen), `/api/create` (neue Präsentation); Zugänge aus `.env`. |
+| `vite.config.mts` | Server: `/api/content` (lesen/speichern), `/api/ask` (die `?`-Taste), `/api/rebuild` (Folie umbauen), `/api/create` (neue Präsentation), `/api/handout` (Handout als A4-PDF); Zugänge aus `.env`. |
 | `prompt.txt`, `prompt.en.txt`, `vorlage/` | Vorlage für den Prompt (deutsch/englisch) und Gerüst (Bausteine, Beispiel-Szene) einer neuen Präsentation; `vorlage/en/` enthält die englischen Fassungen der Texte. |
 
 ## Weg A: neue Szenen einladen (empfohlen)
@@ -421,6 +421,25 @@ eine halbe Minute.
 Unter „Export“ steht oben der Schalter **Umfang: je Haltepunkt / je Szene**. Mit „je Szene“ gibt es nur eine Seite je
 Szene, ihren Endstand (den letzten Haltepunkt) – eine kurze Fassung ohne die Zwischenstände. Der Schalter gilt für PDF
 und PowerPoint und wird im Browser gemerkt. Im Terminal: `npm run pdf -- --szenen`.
+
+## Handout (eine A4-Seite) ausgeben
+
+Knopf „⤓ Handout (A4) …“ im Präsentator (rechts unten „Export“ aufklappen). Es öffnet sich ein Fenster für
+Anweisungen an die gewählte KI, z. B. „oben rechts: Autor: Jule Grabowski“, „Fazit weglassen“, „zweispaltig mit
+4 kleinen Bildern“. Ohne Anweisung entsteht ein übliches Handout. Dann geschieht dies:
+
+1. Der Server rendert von jeder Szene ihren Endstand als Bild nach `handout/bilder/` (nur wenn sich `src/` seit dem
+   letzten Mal geändert hat).
+2. Die KI liest Folientexte, Untertitel, `src/begleittext.md`, `quellen/` und `src/design.json` (Farben und Schriften),
+   sieht sich die Bilder an und schreibt `handout/handout.html`. Sie darf **nur in `handout/`** schreiben; die Folien
+   bleiben unberührt.
+3. Chrome druckt die Seite als A4 nach `out/<titel>-handout.pdf` (ohne JavaScript, nichts aus dem Netz). Wird es mehr
+   als eine Seite, kürzt die KI selbst (höchstens zweimal). Im Fenster erscheint danach „Handout-PDF öffnen“.
+
+Eine weitere Anweisung ändert das letzte Handout („Schrift etwas größer“, „Bild 2 durch die Ampel ersetzen“). Mit
+dem Haken **neu beginnen** entsteht es neu; das Feld zeigt dann die Anweisung des letzten neuen Handouts (gemerkt je
+Präsentation im Browser). Die HTML-Datei kann man auch selbst bearbeiten; die nächste Anweisung baut darauf auf.
+Dauert meist ein bis drei Minuten und läuft wie ein Umbau (nicht gleichzeitig mit einem Umbau).
 
 ## Als PowerPoint ausgeben
 

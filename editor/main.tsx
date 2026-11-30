@@ -5,6 +5,7 @@ import {Player, PlayerRef, setTempo, TEMPO_MIN, TEMPO_MAX} from '../runtime';
 import {Content, SceneContent, sceneStarts, totalFrames} from './types';
 import {Ask, askCss} from './Ask';
 import {Rebuild, RebuildState, rebuildCss} from './Rebuild';
+import {Handout, HandoutState, handoutCss} from './Handout';
 import {floatCss} from './float';
 import {Create, createCss} from './Create';
 import {DesignPanel, designCss} from './Design';
@@ -173,6 +174,9 @@ const App: React.FC = () => {
   const [saved, setSaved] = useState(T.loaded);
   const [asking, setAsking] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
+  // "Handout (A4)": window with instructions for the AI; the job runs on the server like a rebuild
+  const [handingOut, setHandingOut] = useState(false);
+  const [handoutExists, setHandoutExists] = useState(false);
   const [rbDraft, setRbDraft] = useState<{text: string; n: number} | null>(null);
   type ExportState = {running: boolean; progress: number; file: string; error: string};
   const [exports, setExports] = useState<{pdf?: ExportState; pptx?: ExportState}>({});
@@ -293,10 +297,17 @@ const App: React.FC = () => {
       // bottom left shows the progress, and a click on it opens the window again.
       // Not if the user had closed (minimised) the window for this very job – e.g. before Claude changed slide code
       // and the page reloaded.
-      if (st.running && !rbWas.current && st.kind !== 'create' && closedJob() !== String(st.id)) setRebuilding(true);
+      if (st.running && !rbWas.current && st.kind === 'rebuild' && closedJob() !== String(st.id)) setRebuilding(true);
+      if (st.running && !rbWas.current && st.kind === 'handout') setHandingOut(true);
+      // a handout finished: does the presentation shown have one now (a further instruction changes it)?
+      if (rbWas.current && !st.running && st.kind === 'handout') {
+        fetch('/api/handout')
+          .then((r) => r.json())
+          .then((h: HandoutState) => setHandoutExists(!!h.exists));
+      }
       // A new presentation is created in the background; its window only opens by itself once it is done.
       if (rbWas.current && !st.running && st.kind === 'create') setCreating(true);
-      if (rbWas.current && !st.running && st.kind !== 'create') {
+      if (rbWas.current && !st.running && st.kind === 'rebuild') {
         // done: reload the texts from the server so the editor does not write stale content back
         dirty.current = false;
         restorePending.current = true;
@@ -314,7 +325,7 @@ const App: React.FC = () => {
     }
   }, []);
   useEffect(() => {
-    if (!rb?.running || rb.kind === 'create') return;
+    if (!rb?.running || rb.kind !== 'rebuild') return;
     try {
       if (rebuilding) sessionStorage.removeItem('showpoint-rb-closed');
       else sessionStorage.setItem('showpoint-rb-closed', String(rb.id));
@@ -671,6 +682,7 @@ const App: React.FC = () => {
         setAsking(false);
         setRebuilding(false);
         setCreating(false);
+        setHandingOut(false);
         return;
       }
       if (creatingRef.current) return;
@@ -787,10 +799,10 @@ const App: React.FC = () => {
   const lastStep = rb?.log.filter((l) => l.kind === 'tool').pop()?.text ?? '';
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   const jobBadge =
-    rb?.running && !(rb.kind === 'create' ? creating : rebuilding) ? (
-      <button className="job" onClick={() => (rb.kind === 'create' ? setCreating(true) : setRebuilding(true))} title={T.badgeLogTitle}>
+    rb?.running && !(rb.kind === 'create' ? creating : rb.kind === 'handout' ? handingOut : rebuilding) ? (
+      <button className="job" onClick={() => (rb.kind === 'create' ? setCreating(true) : rb.kind === 'handout' ? setHandingOut(true) : setRebuilding(true))} title={T.badgeLogTitle}>
         <span className="job-spin" />
-        <b>{rb.kind === 'create' ? T.badgeCreating : T.badgeRebuilding}</b> · {mmss(rb.seconds)}
+        <b>{rb.kind === 'create' ? T.badgeCreating : rb.kind === 'handout' ? T.badgeHandout : T.badgeRebuilding}</b> · {mmss(rb.seconds)}
         {lastStep ? <span className="job-step">{lastStep}</span> : null}
       </button>
     ) : createDone && !creating ? (
@@ -831,7 +843,7 @@ const App: React.FC = () => {
   if (!content || !Video)
     return (
       <div style={{padding: 30, maxWidth: 640}}>
-        <style>{css + askCss + rebuildCss + createCss + designCss + langCss + agentSettingsCss}</style>
+        <style>{css + askCss + rebuildCss + handoutCss + createCss + designCss + langCss + agentSettingsCss}</style>
         {createBox}
         {jobBadge}
         {pres && !pres.videoUrl ? (
@@ -881,7 +893,7 @@ const App: React.FC = () => {
 
   return (
     <div className="app">
-      <style>{css + askCss + rebuildCss + floatCss + createCss + designCss + langCss + slidesCss + agentSettingsCss + inkCss}</style>
+      <style>{css + askCss + rebuildCss + handoutCss + floatCss + createCss + designCss + langCss + slidesCss + agentSettingsCss + inkCss}</style>
       {createBox}
       {jobBadge}
       <div className="stage">
@@ -930,7 +942,7 @@ const App: React.FC = () => {
       agentName={AGENTS[pres?.agent ?? 'claude']}
               sceneId={id}
               sceneName={`${idx + 1} · ${nameOf(id)}`}
-              state={rb?.kind === 'create' || rb?.presentation !== pres?.path ? null : rb}
+              state={rb?.kind !== 'rebuild' || rb?.presentation !== pres?.path ? null : rb}
               draft={rbDraft}
               onStart={(instruction) => {
                 if (rb?.running) return window.alert(T.createBusy);
@@ -944,6 +956,24 @@ const App: React.FC = () => {
                   .then(setContent);
               })}
               onClose={() => setRebuilding(false)}
+            />
+          ) : null}
+          {handingOut ? (
+            <Handout
+              agentName={AGENTS[pres?.agent ?? 'claude']}
+              presentation={pres?.path ?? ''}
+              state={rb?.kind !== 'handout' || rb?.presentation !== pres?.path ? null : rb}
+              exists={handoutExists}
+              onStart={(instruction, fresh) => {
+                if (rb?.running) return window.alert(T.createBusy);
+                fetch('/api/handout', {method: 'POST', body: JSON.stringify({instruction, fresh})})
+                  .then((r) => r.json())
+                  .then((st: HandoutState) => {
+                    setRb(st);
+                    rbWas.current = st.running || rbWas.current;
+                  });
+              }}
+              onClose={() => setHandingOut(false)}
             />
           ) : null}
           {sel ? (
@@ -1043,7 +1073,7 @@ const App: React.FC = () => {
               setRebuilding(true);
             }}
           >
-            {rb?.running && rb.kind !== 'create' ? T.rebuildRunning : T.rebuildSlide}
+            {rb?.running && rb.kind === 'rebuild' ? T.rebuildRunning : T.rebuildSlide}
           </button>
           <span className="info">
             {T.info(idx + 1, content.order.length, ...sectionOf(sc, local), local, sc.dur, saved)}
@@ -1301,6 +1331,22 @@ const App: React.FC = () => {
               {exports.pptx?.running ? `PowerPoint … ${exports.pptx.progress} %` : '⤓ PowerPoint'}
             </button>
             <span>{T.pptxShort(perScene)}</span>
+          </div>
+          <div className="export-row">
+            <button
+              onClick={() => {
+                player.current?.pause();
+                fetch('/api/handout')
+                  .then((r) => r.json())
+                  .then((h: HandoutState) => setHandoutExists(!!h.exists))
+                  .finally(() => setHandingOut(true));
+              }}
+              disabled={rb?.running && rb.kind === 'handout' && handingOut}
+              title={T.handoutTitle}
+            >
+              {rb?.running && rb.kind === 'handout' ? T.handoutRunning : T.handoutButton}
+            </button>
+            <span>{T.handoutShort}</span>
           </div>
           {/* which slides become animated GIFs: set on the slide shown, all chosen ones listed below (a click jumps there) */}
           <div className="export-gif">

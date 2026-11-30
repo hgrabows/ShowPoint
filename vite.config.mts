@@ -96,6 +96,13 @@ const MSG = {
     jumpsSetAll: (n: number) => `Sprung gesetzt bei ${n} Abschnitt${n === 1 ? '' : 'en'}, in denen nur neuer Text erscheint (rechts unter „Abschnitte“ wieder abschaltbar).`,
     jumpsFailed: (e: string) => `Sprünge konnten nicht geprüft werden: ${e}`,
     diagramsFailed: (text: string) => `Das Design wurde geändert, aber die PlantUML-Diagramme ließen sich nicht neu zeichnen und haben noch die alten Farben: ${text}`,
+    handoutImages: 'Bilder der Szenen (Endstand) für das Handout',
+    handoutPrint: 'Handout als A4-PDF drucken',
+    handoutNoHtml: 'Die KI hat keine Datei handout/handout.html geschrieben – es gibt kein Handout.',
+    handoutTooLong: (n: number) => `Das Handout füllt ${n} Seiten statt einer – die KI kürzt es.`,
+    handoutStillLong: (n: number) => `Das Handout hat weiterhin ${n} Seiten. Im PDF steht trotzdem alles; ein kürzerer Auftrag hilft (z. B. „weniger Text“, „Fazit weglassen“).`,
+    handoutDone: (f: string) => `Handout fertig: ${f}`,
+    handoutFailed: (e: string) => `Handout fehlgeschlagen: ${e}`,
   },
   en: {
     removeOnlyLinked: 'Only linked folders can be removed. The project folder and real folders under inhalte/ stay.',
@@ -174,6 +181,13 @@ const MSG = {
     jumpsSetAll: (n: number) => `Jump set for ${n} section${n === 1 ? '' : 's'} in which only new text appears (can be switched off on the right under "Sections").`,
     jumpsFailed: (e: string) => `Jumps could not be checked: ${e}`,
     diagramsFailed: (text: string) => `The design was changed, but the PlantUML diagrams could not be drawn again and still have the old colours: ${text}`,
+    handoutImages: 'Pictures of the scenes (final state) for the handout',
+    handoutPrint: 'Printing the handout as an A4 PDF',
+    handoutNoHtml: 'The AI wrote no file handout/handout.html – there is no handout.',
+    handoutTooLong: (n: number) => `The handout fills ${n} pages instead of one – the AI shortens it.`,
+    handoutStillLong: (n: number) => `The handout still has ${n} pages. The PDF contains everything anyway; a shorter instruction helps (e.g. "less text", "leave out the conclusion").`,
+    handoutDone: (f: string) => `Handout ready: ${f}`,
+    handoutFailed: (e: string) => `Handout failed: ${e}`,
   },
 } satisfies Record<Lang, unknown>;
 
@@ -838,10 +852,11 @@ async function ask(body: AskBody, res: import('node:http').ServerResponse, lang:
 // Runs on as a job on the server, even if the page reloads because files changed.
 // check = check passed; checkfail = final check failed; checkretry = type errors, Claude is asked to fix them again.
 type LogLine = {kind: 'text' | 'tool' | 'error' | 'check' | 'checkfail' | 'checkretry' | 'warn'; text: string};
-const job: {running: boolean; kind: 'rebuild' | 'create'; lang: Lang; created: string; createdPath: string; id: number; instruction: string; log: LogLine[]; backup: string; target: string; presentation: string; startedAt: number; endedAt: number} = {
+const job: {running: boolean; kind: 'rebuild' | 'create' | 'handout'; lang: Lang; file: string; created: string; createdPath: string; id: number; instruction: string; log: LogLine[]; backup: string; target: string; presentation: string; startedAt: number; endedAt: number} = {
   endedAt: 0,
   running: false,
   kind: 'rebuild',
+  file: '',
   lang: 'de',
   created: '',
   createdPath: '',
@@ -858,7 +873,7 @@ const backupDir = path.join(root, '.umbau');
 const jobFile = path.join(backupDir, 'auftrag.json');
 try {
   const saved = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
-  Object.assign(job, {kind: saved.kind, lang: saved.lang === 'en' ? 'en' : 'de', created: saved.created ?? '', createdPath: saved.createdPath ?? '', id: saved.id ?? 0, instruction: saved.instruction ?? '', presentation: saved.presentation ?? '', log: saved.log ?? [], startedAt: saved.startedAt ?? 0, endedAt: saved.endedAt ?? 0});
+  Object.assign(job, {kind: saved.kind, file: saved.file ?? '', lang: saved.lang === 'en' ? 'en' : 'de', created: saved.created ?? '', createdPath: saved.createdPath ?? '', id: saved.id ?? 0, instruction: saved.instruction ?? '', presentation: saved.presentation ?? '', log: saved.log ?? [], startedAt: saved.startedAt ?? 0, endedAt: saved.endedAt ?? 0});
 } catch {
   // no job saved yet
 }
@@ -1164,6 +1179,8 @@ const jobStatus = () => ({
   lang: job.lang,
   created: job.created,
   createdPath: job.createdPath,
+  // the finished handout (PDF), for kind 'handout'
+  file: job.kind === 'handout' && job.file && fs.existsSync(job.file) ? path.basename(job.file) : '',
   id: job.id,
   instruction: job.instruction,
   log: job.log,
@@ -2051,6 +2068,110 @@ function undoRebuild(lang: Lang) {
   return true;
 }
 
+// ── Handout: one A4 page as PDF. Pictures of the scenes are rendered first (scripts/handout.mjs bilder), then the AI
+// writes handout/handout.html in the presentation folder (it may write nothing else), and Chrome prints it as A4
+// (scripts/handout.mjs pdf). If it needs more than one page, the AI shortens it (at most twice). The instructions of
+// earlier runs are kept in handout/auftraege.txt, so a further instruction ("larger font") builds on the last page.
+const handoutSystem = (presDir: string, lang: Lang) => {
+  const h = path.join(presDir, 'handout');
+  const src = path.join(presDir, 'src');
+  const has = (p: string) => fs.existsSync(path.join(presDir, p));
+  return `You are writing a handout for a ShowPoint presentation: exactly ONE printed A4 page that sums up the talk for the audience. It is triggered from the presenter; nobody can answer follow-up questions: make sensible assumptions and state them at the end.
+Material (read it, never change it):
+- ${path.join(src, 'content.json')}: title, the scenes in order (order, scenes.<id>.title, the texts in t and lists, captions = what is spoken).${has('src/begleittext.md') ? `\n- ${path.join(src, 'begleittext.md')}: the accompanying text of the talk.` : ''}${has('quellen') ? `\n- ${path.join(presDir, 'quellen')}/: sources on the topic (for facts; do not copy long passages).` : ''}${has('src/design.json') ? `\n- ${path.join(src, 'design.json')}: colours and fonts of the slides – use them so the handout matches (font files of the design are in ${path.join(src, 'schriften')}/; load them with @font-face from ../src/schriften/<file>).` : ''}
+- ${path.join(h, 'bilder')}/: a picture of every scene in its final state (960 × 540, JPEG); ${path.join(h, 'bilder', 'bilder.json')} lists file, scene, number, title and last caption. Look at a picture (Read) before you use it; use only pictures that help understanding (diagrams, charts – rarely the title slide).
+Rules:
+- Write only the file ${path.join(h, 'handout.html')}: one self-contained HTML file with inline CSS. No JavaScript (it is switched off when printing), nothing from the web (no web fonts, no CDN, no remote images – they are blocked); pictures as relative paths bilder/<file>.
+- Exactly one A4 page: \`@page { size: A4; margin: 0 }\`, html/body margin 0, a page box of 210mm × 297mm with box-sizing border-box and margins of about 12–18mm. Everything must fit on this one page – pick and shorten instead of shrinking text below about 8.5pt. Do not hide overflow: the server prints the page and checks the page count.
+- Layout for print: white background, dark text, sizes in pt/mm, clear headings, short paragraphs or bullet points, no slide-like dark backgrounds. Picture captions small. Numbers and facts exactly as on the slides or in the sources.
+- Contents by default: title (and subtitle) of the talk, the core statements of the scenes in a sensible order (not one block per slide), a few pictures where they help, and a short conclusion or "key points". The instructions of the user always take precedence (layout, columns, author line, what to leave out, pictures …).
+- Write in the language of the slide texts unless the instructions say otherwise.
+- If ${path.join(h, 'handout.html')} already exists and the task says it continues an earlier handout, change that file according to the new instruction and keep everything else.
+Finally answer in two or three sentences: what is on the page, which pictures you used, and what you assumed. Write your final answer in ${LANG_NAME[lang]}.`;
+};
+
+/** Runs scripts/handout.mjs with the given step; reports PROGRESS / PAGES / DONE. */
+function handoutStep(step: 'bilder' | 'pdf', done: (r: {ok: boolean; file: string; pages: number; error: string}) => void) {
+  const child = spawn(process.execPath, ['scripts/handout.mjs', step], {cwd: root, env: {...process.env, INHALT: inhaltRel}});
+  let buf = '';
+  let err = '';
+  let file = '';
+  let pages = 0;
+  child.stdout.on('data', (c) => {
+    buf += c;
+    const lines = buf.split('\n');
+    buf = lines.pop() ?? '';
+    for (const l of lines) {
+      if (l.startsWith('DONE ')) file = l.slice(5).trim();
+      const m = l.match(/^PAGES (\d+)/);
+      if (m) pages = Number(m[1]);
+    }
+  });
+  child.stderr.on('data', (c) => (err = (err + c).slice(-4000)));
+  child.on('error', (e) => done({ok: false, file: '', pages: 0, error: e.message}));
+  child.on('close', (code) => done({ok: code === 0 && !!file, file, pages, error: err.trim().split('\n').slice(-4).join('\n') || `code ${code}`}));
+}
+
+function startHandout(instruction: string, fresh: boolean, lang: Lang) {
+  const t = MSG[lang];
+  if (!hasInhalt()) throw new Error(t.noPresentation);
+  const realDir = real(inhaltDir());
+  const hDir = path.join(realDir, 'handout');
+  const html = path.join(hDir, 'handout.html');
+  const history = path.join(hDir, 'auftraege.txt');
+  if (fresh) {
+    fs.rmSync(html, {force: true});
+    fs.rmSync(history, {force: true});
+  }
+  const earlier = !fresh && fs.existsSync(html) && fs.existsSync(history) ? fs.readFileSync(history, 'utf8').trim() : '';
+  Object.assign(job, {
+    running: true, kind: 'handout', lang, created: '', createdPath: '', file: '', id: job.id + 1, instruction: instruction || '–', log: [],
+    startedAt: Date.now(), backup: '', target: hDir, presentation: realDir,
+  });
+  const fail = (e: string) => {
+    push('error', t.handoutFailed(e));
+    finishJob();
+  };
+  const outside = realDir !== root && !realDir.startsWith(root + path.sep);
+  const editRule = outside ? `/${hDir}/**` : `${rel(hDir)}/**`;
+  const hosts = linkHosts(instruction);
+  const task = (extra: string) =>
+    `${earlier ? `This continues the existing handout ${html}. Earlier instructions for it (already done):\n${earlier}\n\nNew instruction:\n` : 'Instructions of the user for the handout:\n'}${instruction || '(none – make a good standard handout)'}${extra}`;
+  const run = (extra: string, attempt: number) =>
+    runAgent({
+      prompt: task(extra),
+      system: handoutSystem(realDir, lang),
+      tools: `Read,Edit,Write,Glob,Grep${hosts.size ? ',WebFetch' : ''}`,
+      allowed: ['Read', 'Glob', 'Grep', `Edit(${editRule})`, `Write(${editRule})`, ...[...hosts].map((h) => `WebFetch(domain:${h})`)],
+      extra: outside ? ['--add-dir', realDir] : [],
+      codex: {write: [hDir], read: [realDir], web: hosts.size > 0, dir: realDir, hosts: [...hosts]},
+      cwd: root,
+      done: () => {
+        if (!fs.existsSync(html)) return fail(t.handoutNoHtml);
+        push('tool', t.handoutPrint);
+        handoutStep('pdf', (r) => {
+          if (!r.ok) return fail(r.error);
+          job.file = r.file;
+          if (r.pages > 1 && attempt < 2) {
+            push('warn', t.handoutTooLong(r.pages));
+            return run(`\n\nIMPORTANT: ${html} now prints on ${r.pages} A4 pages, but it must fit on exactly one. Shorten and tighten it (less text, fewer or smaller pictures, tighter spacing – font not below about 8.5pt) and keep what the instructions ask for.`, attempt + 1);
+          }
+          if (r.pages > 1) push('warn', t.handoutStillLong(r.pages));
+          try {
+            fs.appendFileSync(history, `- ${(instruction || '(standard handout)').replace(/\n+/g, ' ')}\n`);
+          } catch {
+            // only for the next instruction
+          }
+          push('check', t.handoutDone(path.relative(realDir, r.file)));
+          finishJob();
+        });
+      },
+    });
+  fs.mkdirSync(hDir, {recursive: true});
+  push('tool', t.handoutImages);
+  handoutStep('bilder', (r) => (r.ok ? run('', 0) : fail(r.error)));
+}
+
 // Export as PDF (scripts/pdf.mjs, one page per stop or per scene) or PowerPoint (scripts/pptx.mjs, the slides rebuilt from single
 // objects): runs the script and remembers progress and result.
 type ExportKind = 'pdf' | 'pptx';
@@ -2087,7 +2208,7 @@ export default defineConfig({
   root: 'editor',
   // open: 'npm run edit' opens the presenter in the default browser (not wanted: BROWSER=none npm run edit);
   // preview images and installed packages of a presentation are no reason to reload the presenter
-  server: {port: 5173, strictPort: true, open: true, fs: {allow: ['..']}, watch: {ignored: ['**/.vorschau/**', '**/inhalte/*/node_modules/**', '**/.umbau/**', '**/designs/*.jpg']}},
+  server: {port: 5173, strictPort: true, open: true, fs: {allow: ['..']}, watch: {ignored: ['**/.vorschau/**', '**/inhalte/*/node_modules/**', '**/.umbau/**', '**/designs/*.jpg', '**/handout/**']}},
   resolve: runtimeResolve,
   assetsInclude: ['**/*.glb'], // 3D models are files to load, like images
   // mermaid is loaded with import() only when a slide uses it: bundle it up front, so its first use never makes
@@ -2172,6 +2293,43 @@ export default defineConfig({
             res.setHeader('Content-Type', 'application/json');
             res.end(fs.readFileSync(contentFile()));
           }
+        });
+
+        // /api/handout: POST {instruction, fresh} starts the handout (AI writes one A4 page, Chrome prints it), GET reports
+        // the state (the same job as the rebuild), /file delivers the PDF
+        server.middlewares.use('/api/handout', (req, res) => {
+          const lang = langOf(req);
+          if (req.url?.startsWith('/file')) {
+            if (job.kind !== 'handout' || !job.file || !fs.existsSync(job.file)) {
+              res.statusCode = 404;
+              return res.end(MSG[lang].noExport);
+            }
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(path.basename(job.file))}`);
+            return fs.createReadStream(job.file).pipe(res);
+          }
+          const send = () => {
+            res.setHeader('Content-Type', 'application/json');
+            // exists: the presentation shown already has a handout, which a further instruction changes
+            const exists = hasInhalt() && fs.existsSync(path.join(real(inhaltDir()), 'handout', 'handout.html'));
+            res.end(JSON.stringify({...jobStatus(), exists}));
+          };
+          if (req.method !== 'POST') return send();
+          let body = '';
+          req.on('data', (c) => (body += c));
+          req.on('end', () => {
+            try {
+              const b = JSON.parse(body || '{}');
+              if (job.running) res.statusCode = 409;
+              else startHandout(String(b.instruction ?? '').trim().slice(0, 8000), !!b.fresh, lang);
+            } catch (e) {
+              res.statusCode = 500;
+              finishJob();
+              job.log.push({kind: 'error', text: String((e as Error).message)});
+            }
+            send();
+          });
         });
 
         server.middlewares.use('/api/rebuild', (req, res) => {

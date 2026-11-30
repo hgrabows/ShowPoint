@@ -11,7 +11,7 @@ import {runtimeResolve} from '../runtime/aliases.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-async function launchBrowser() {
+export async function launchBrowser() {
   const {chromium} = await import('playwright-core');
   const errors = [];
   // installed Google Chrome first, then a Chromium that Playwright may have downloaded, then Edge

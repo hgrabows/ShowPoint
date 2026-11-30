@@ -176,9 +176,9 @@ Which presentation is shown is chosen in the presenter at the top right under "P
 | `src/design.json` | The design of the presentation: colours, font, background, shapes. Chosen and switched in the presenter, refined with a task. |
 | `runtime/` | Runtime: the building blocks scenes import from `'showpoint'` (see below) and the player. |
 | `render/`, `scripts/stills.mjs` | Renderer: opens the presentation in a hidden Chrome and takes pictures of single frames. |
-| `scripts/render.mjs`, `scripts/pdf.mjs`, `scripts/vorschau*.mjs` | Presenter: renders the chosen presentation as video or PDF and makes the preview images for Claude. |
+| `scripts/render.mjs`, `scripts/pdf.mjs`, `scripts/handout.mjs`, `scripts/vorschau*.mjs` | Presenter: renders the chosen presentation as video or PDF, prints the handout and makes the preview images for Claude. |
 | `editor/main.tsx` | The presenter's user interface. The display names of the scenes come from `content.json` (`name`). |
-| `vite.config.mts` | Server: `/api/content` (read/save), `/api/ask` (the `?` key), `/api/rebuild` (rebuild slide), `/api/create` (new presentation); credentials from `.env`. |
+| `vite.config.mts` | Server: `/api/content` (read/save), `/api/ask` (the `?` key), `/api/rebuild` (rebuild slide), `/api/create` (new presentation), `/api/handout` (handout as an A4 PDF); credentials from `.env`. |
 | `prompt.txt`, `prompt.en.txt`, `vorlage/` | Prompt template (German/English) and skeleton (building blocks, example scene) for a new presentation; `vorlage/` means "template", `vorlage/en/` holds the English versions of its texts. |
 
 ## Route A: bring in new scenes (recommended)
@@ -414,6 +414,25 @@ half a minute.
 At the top of "Export" is the switch **Pages: per stop / per scene**. With "per scene" there is only one page per
 scene, its final state (the last stop) – a short version without the intermediate states. The switch applies to PDF
 and PowerPoint and is remembered in the browser. In the terminal: `npm run pdf -- --scenes`.
+
+## Output as a handout (one A4 page)
+
+The "⤓ Handout (A4) …" button in the presenter (side panel, bottom: fold out "Export"). It opens a window for
+instructions to the chosen AI, e.g. "top right: Author: Jule Grabowski", "leave out the conclusion", "two columns with
+4 small pictures". Without instructions you get a usual handout. Then:
+
+1. The server renders the final state of every scene as a picture into `handout/bilder/` (only if `src/` changed since
+   the last time).
+2. The AI reads the slide texts, captions, `src/begleittext.md`, `quellen/` and `src/design.json` (colours and fonts),
+   looks at the pictures and writes `handout/handout.html`. It may write **only in `handout/`**; the slides stay
+   untouched.
+3. Chrome prints the page as A4 to `out/<title>-handout.pdf` (without JavaScript, nothing from the web). If it takes
+   more than one page, the AI shortens it itself (at most twice). The window then shows "Open handout PDF".
+
+A further instruction changes the last handout ("slightly larger font", "replace picture 2 by the traffic light").
+With **start anew** ticked it is made anew; the field then shows the instruction of the last new handout (remembered
+per presentation in the browser). You can edit the HTML file yourself as well; the next instruction builds on it.
+Usually takes one to three minutes and runs like a rebuild (not at the same time as one).
 
 ## Output as PowerPoint
 
