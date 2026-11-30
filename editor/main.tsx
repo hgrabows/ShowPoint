@@ -93,6 +93,7 @@ select{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;bord
 .tempo-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tempo-row input{width:4.5em;flex:none}.tempo-row button{padding:3px 8px;font-size:12px}.tempo-row button.on{outline:1px solid #8b6cff}.tempo-row button.tempo-all{background:none;border:0;padding:0 2px;margin-left:4px;color:#a99bff;font-size:11px;text-decoration:underline;cursor:pointer;outline:none}.tempo-hint{margin:4px 0 10px}.sec-del{flex:none;margin-left:2px;padding:0 6px;font-size:11px;line-height:18px;background:transparent;border:none;color:#5d6a92;cursor:pointer}.sec-del:hover{color:#f87171}.libs.numbers{margin:6px 0 10px}.jumps-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px}.jumps-row button{flex:none}.export-per{display:flex;align-items:center;gap:14px;margin-top:8px}.export-per label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.export-row{display:flex;align-items:center;gap:10px;margin-top:8px;line-height:1.35}
 .export-row button{flex:none;min-width:9.5em}
 .export-gif{margin:2px 0 4px calc(9.5em + 10px)}
+.export-sep{border-top:1px dashed #3a4670;margin:12px 0 4px}
 .export-gif label.chk{margin-top:6px}
 .export-gif button.linkish{background:none;border:0;padding:0;margin:0;color:#a99bff;font-size:12px;cursor:pointer;text-decoration:underline;min-width:0}
 .vers-row{display:flex;align-items:center;gap:8px;margin-top:5px}
@@ -1332,22 +1333,6 @@ const App: React.FC = () => {
             </button>
             <span>{T.pptxShort(perScene)}</span>
           </div>
-          <div className="export-row">
-            <button
-              onClick={() => {
-                player.current?.pause();
-                fetch('/api/handout')
-                  .then((r) => r.json())
-                  .then((h: HandoutState) => setHandoutExists(!!h.exists))
-                  .finally(() => setHandingOut(true));
-              }}
-              disabled={rb?.running && rb.kind === 'handout' && handingOut}
-              title={T.handoutTitle}
-            >
-              {rb?.running && rb.kind === 'handout' ? T.handoutRunning : T.handoutButton}
-            </button>
-            <span>{T.handoutShort}</span>
-          </div>
           {/* which slides become animated GIFs: set on the slide shown, all chosen ones listed below (a click jumps there) */}
           <div className="export-gif">
             <label className="chk" title={T.pptxGifHint}>
@@ -1375,6 +1360,24 @@ const App: React.FC = () => {
                   )
                 : T.pptxGifNone}
             </div>
+          </div>
+          {/* the handout is a page of its own (written by the AI), not pictures of the slides: set apart */}
+          <div className="export-sep" />
+          <div className="export-row">
+            <button
+              onClick={() => {
+                player.current?.pause();
+                fetch('/api/handout')
+                  .then((r) => r.json())
+                  .then((h: HandoutState) => setHandoutExists(!!h.exists))
+                  .finally(() => setHandingOut(true));
+              }}
+              disabled={rb?.running && rb.kind === 'handout' && handingOut}
+              title={T.handoutTitle}
+            >
+              {rb?.running && rb.kind === 'handout' ? T.handoutRunning : T.handoutButton}
+            </button>
+            <span>{T.handoutShort}</span>
           </div>
           <div className="libs-hint">{T.exportWhere}</div>
         </details>
