@@ -261,6 +261,7 @@ Der Editor überschreibt `content.json` beim Bearbeiten; eine Versionsverwaltung
   Mit „Claude Code“ darf das Modell bei Fragen **im Internet suchen und Webseiten lesen** (WebSearch, WebFetch) – etwa für aktuelle Fakten – und nennt dann die genutzten Seiten; im Dialog erscheint, wonach es sucht (🔎) und was es liest (🌐). Dateien lesen oder Befehle ausführen kann es dabei nicht. Bei Custom antwortet der Anbieter direkt, ohne Internetzugang.
   Es antwortet die im Präsentator gewählte KI (siehe „KI wählen“); eine eigene Auswahl gibt es im Fragen-Fenster nicht. Claude Code, Codex und Gemini dürfen für eine Frage im Internet suchen, bekommen dabei aber keine Shell und keinen Zugriff auf Dateien.
   Angefangener Text in den Fenstern „Frage zur Folie“, „Folie umbauen“ und „Handout“ geht nicht verloren: Er bleibt beim Wechsel auf eine andere Folie, beim Schließen des Fensters und beim Neuladen der Seite stehen (im Browser gespeichert) und verschwindet erst, wenn er abgeschickt oder gelöscht ist.
+  Auch Fragen und Antworten bleiben beim Blättern stehen: Das Gespräch läuft über alle Folien weiter, jede Frage trägt einen Vermerk „zu Folie …“ (auch die KI erfährt, zu welcher Folie frühere Fragen gehörten). „Als Umbau-Auftrag übernehmen“ springt vorher zu der Folie, zu der die Frage gestellt wurde. Das Gespräch hält bis zum Schließen des Browser-Tabs.
 - „Folie umbauen“: Besonderheiten der Folien (Bausteine, Maße, Fakten) in `src/umbau-regeln.md` beschreiben.
 
 ## Weg B: eine fertige fremde Animation unverändert einladen

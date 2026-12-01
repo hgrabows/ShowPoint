@@ -259,6 +259,7 @@ The editor overwrites `content.json` when you edit; version control in the prese
   With "Claude Code" the model may **search the internet and read web pages** when answering (WebSearch, WebFetch) – e.g. for current facts – and then names the pages it used; the dialog shows what it searches for (🔎) and reads (🌐). It cannot read files or run commands. With Custom the answer comes straight from the provider, without internet access.
   Who answers is the AI chosen in the presenter (see "Choosing the AI"); the question window has no choice of its own. Claude Code, Codex and Gemini may search the internet for a question but get no shell and no access to files.
   Text you have started in the "Ask about slide", "Rebuild slide" and "Handout" windows is not lost: it stays when you switch to another slide, close the window or reload the page (kept in the browser) and only goes once it is sent or deleted.
+  Questions and answers stay too when you move between slides: the talk goes on across all slides, and each question is marked "about slide …" (the AI is also told which slide earlier questions were about). "Use as rebuild instruction" first jumps to the slide the question was asked on. The talk lasts until the browser tab is closed.
 - "Rebuild slide": describe the specifics of the slides (building blocks, dimensions, facts) in `src/umbau-regeln.md`.
 
 ## Route B: bring in a finished third-party animation unchanged

@@ -210,6 +210,7 @@ const de = {
 
   // Ask.tsx
   quoted: (quote: string, q: string) => `(zur Stelle „${quote}“) ${q}`,
+  askedOn: (slide: string) => `zu Folie ${slide}`,
   explainQuote: 'Erkläre mir die markierte Stelle.',
   errorStatus: (s: number) => `Fehler ${s}`,
   noAnswer: 'Keine Antwort erhalten.',
@@ -471,6 +472,7 @@ const en: typeof de = {
   dragSize: 'Drag = resize',
 
   quoted: (quote, q) => `(about the passage “${quote}”) ${q}`,
+  askedOn: (slide) => `about slide ${slide}`,
   explainQuote: 'Explain the marked passage to me.',
   errorStatus: (s) => `Error ${s}`,
   noAnswer: 'No answer received.',

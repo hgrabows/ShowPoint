@@ -2,9 +2,56 @@ import React, {useEffect, useRef, useState} from 'react';
 import {useDraft, useFloat, useFollowLog} from './float';
 import {T} from './i18n';
 
-type Turn = {q: string; quote?: string; a: string; thinking: boolean; error?: string; looked?: string[]};
+/** One question and its answer; sceneId/sceneName: the slide it was asked on. */
+type Turn = {q: string; sceneId?: string; sceneName?: string; quote?: string; a: string; thinking: boolean; error?: string; looked?: string[]};
 
 const withQuote = (t: {q: string; quote?: string}) => (t.quote ? T.quoted(t.quote, t.q) : t.q);
+
+/**
+ * Questions and answers per presentation, across all slides (each turn notes its slide). They live outside the
+ * window, so they stay when the window is closed or another slide is shown, and an answer still streaming keeps
+ * arriving. Kept in sessionStorage, so a reload of the page keeps them too.
+ */
+const talks = new Map<string, Turn[]>();
+const running = new Set<string>();
+const listeners = new Map<string, Set<() => void>>();
+const STORE = 'showpoint-ask:';
+
+function talkOf(key: string): Turn[] {
+  if (!talks.has(key)) {
+    let saved: Turn[] = [];
+    try {
+      saved = JSON.parse(sessionStorage.getItem(STORE + key) ?? '[]');
+    } catch {}
+    // an answer that was still coming when the page was left will not arrive any more
+    talks.set(key, saved.map((t) => (t.thinking ? {...t, thinking: false, error: t.a || t.error ? t.error : T.noAnswer} : t)));
+  }
+  return talks.get(key)!;
+}
+function setTalk(key: string, fn: (prev: Turn[]) => Turn[]) {
+  const next = fn(talkOf(key));
+  talks.set(key, next);
+  try {
+    sessionStorage.setItem(STORE + key, JSON.stringify(next));
+  } catch {}
+  listeners.get(key)?.forEach((l) => l());
+}
+function setRunning(key: string, on: boolean) {
+  if (on) running.add(key);
+  else running.delete(key);
+  listeners.get(key)?.forEach((l) => l());
+}
+/** The talk about the presentation, kept up to date while answers arrive (also after the window was rebuilt). */
+function useTalk(key: string) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const l = () => tick((n) => n + 1);
+    if (!listeners.has(key)) listeners.set(key, new Set());
+    listeners.get(key)!.add(l);
+    return () => void listeners.get(key)!.delete(l);
+  }, [key]);
+  return {turns: talkOf(key), busy: running.has(key)};
+}
 
 export const askCss = `
 .ask{position:absolute;right:2.5%;bottom:4%;width:46%;max-height:88%;display:flex;flex-direction:column;
@@ -28,6 +75,8 @@ export const askCss = `
   font-size:clamp(13px,1.1vw,22px);padding:.35em .7em;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .selbtn:hover{background:#7a5cf0}
 .ask-err{color:#f87171}
+.ask-slide{color:#9aa6c7;font-size:.8em;border-top:1px solid #2e3a63;padding-top:.4em}
+.ask-log > div:first-child .ask-slide{border-top:0;padding-top:0}
 .ask-dim{color:#9aa6c7}
 .ask-web{font-size:.8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ask-src{margin-top:.6em;font-size:.85em}
@@ -44,16 +93,20 @@ export const Ask: React.FC<{
   quote: string;
   onClearQuote: () => void;
   onClose: () => void;
-  /** Hands a suggestion over to “Rebuild slide” as its instruction. */
-  onHandover: (instruction: string) => void;
+  /** Hands a suggestion over to “Rebuild slide” as its instruction, for the slide it was asked on. */
+  onHandover: (instruction: string, sceneId: string) => void;
   /** Name of the agent chosen in the presenter (Claude Code or OpenAI Codex); it answers. */
   agentName: string;
-}> = ({sceneId, sceneName, caption, quote, onClearQuote, onClose, onHandover, agentName}) => {
+  /** path of the presentation shown – the talk is kept per presentation */
+  presentation: string;
+}> = ({sceneId, sceneName, caption, quote, onClearQuote, onClose, onHandover, agentName, presentation}) => {
   const fl = useFloat('ask-box', {l: 0.515, t: 0.06, w: 0.46});
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const key = presentation;
+  const {turns, busy} = useTalk(key);
+  const setTurns = (fn: (prev: Turn[]) => Turn[]) => setTalk(key, fn);
+  const setBusy = (on: boolean) => setRunning(key, on);
   const log = useFollowLog(turns);
   const [text, setText] = useDraft('ask');
-  const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<{name: string; chars: number; note?: string}[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -76,12 +129,13 @@ export const Ask: React.FC<{
     const history = turns
       .filter((t) => t.a && !t.error)
       .flatMap((t) => [
-        {role: 'user', content: withQuote(t)},
+        // earlier questions about other slides say which slide they were about
+        {role: 'user', content: t.sceneId && t.sceneId !== sceneId ? `[${T.askedOn(t.sceneName ?? t.sceneId)}] ${withQuote(t)}` : withQuote(t)},
         {role: 'assistant', content: t.a},
       ]);
     setText('');
     setBusy(true);
-    setTurns((prev) => [...prev, {q, quote: quote || undefined, a: '', thinking: true}]);
+    setTurns((prev) => [...prev, {q, sceneId, sceneName, quote: quote || undefined, a: '', thinking: true}]);
     onClearQuote();
     try {
       const r = await fetch('/api/ask', {
@@ -156,6 +210,9 @@ export const Ask: React.FC<{
         ) : null}
         {turns.map((t, i) => (
           <div key={i}>
+            {t.sceneName && (i === 0 || turns[i - 1].sceneId !== t.sceneId) ? (
+              <div className="ask-slide">{T.askedOn(t.sceneName)}</div>
+            ) : null}
             {t.quote ? <div className="ask-quote">{t.quote}</div> : null}
             <div className="ask-q">{t.q}</div>
             {t.looked?.map((l, k) => (
@@ -169,7 +226,7 @@ export const Ask: React.FC<{
               <button
                 className="ask-hand"
                 title={T.handoverTitle}
-                onClick={() => onHandover(T.handoverText(withQuote(t), t.a))}
+                onClick={() => onHandover(T.handoverText(withQuote(t), t.a), t.sceneId ?? sceneId)}
               >
                 {T.handover}
               </button>

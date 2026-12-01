@@ -924,7 +924,6 @@ const App: React.FC = () => {
           {inking ? <Ink clearKey={id} onExit={stopInk} /> : null}
           {asking ? (
             <Ask
-              key={id}
               sceneId={id}
               sceneName={`${idx + 1} · ${nameOf(id)}`}
               caption={caption}
@@ -932,7 +931,10 @@ const App: React.FC = () => {
               onClearQuote={() => setQuote('')}
               onClose={() => setAsking(false)}
               agentName={AGENTS[pres?.agent ?? 'claude']}
-              onHandover={(text) => {
+              presentation={pres?.path ?? ''}
+              onHandover={(text, sid) => {
+                // rebuild the slide the question was about, also when another one is shown by now
+                if (sid !== id && content.order.includes(sid)) goto(starts[content.order.indexOf(sid)] + midOf(content.scenes[sid]));
                 setRbDraft((d) => ({text, n: (d?.n ?? 0) + 1}));
                 setRebuilding(true);
               }}
