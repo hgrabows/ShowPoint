@@ -258,6 +258,7 @@ The editor overwrites `content.json` when you edit; version control in the prese
 - `?` key: topic, audience and tone are in `src/begleittext.md`, the reference material in the `quellen/` folder. Switch both to the new topic, otherwise the model answers with the wrong background. The answer comes from the AI chosen in the presenter under "AI"; model and reasoning effort are in `.env` (template: `.env.example`, see "Choosing the AI").
   With "Claude Code" the model may **search the internet and read web pages** when answering (WebSearch, WebFetch) – e.g. for current facts – and then names the pages it used; the dialog shows what it searches for (🔎) and reads (🌐). It cannot read files or run commands. With Custom the answer comes straight from the provider, without internet access.
   Who answers is the AI chosen in the presenter (see "Choosing the AI"); the question window has no choice of its own. Claude Code, Codex and Gemini may search the internet for a question but get no shell and no access to files.
+  Text you have started in the "Ask about slide", "Rebuild slide" and "Handout" windows is not lost: it stays when you switch to another slide, close the window or reload the page (kept in the browser) and only goes once it is sent or deleted.
 - "Rebuild slide": describe the specifics of the slides (building blocks, dimensions, facts) in `src/umbau-regeln.md`.
 
 ## Route B: bring in a finished third-party animation unchanged

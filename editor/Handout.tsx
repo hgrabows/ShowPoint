@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {useFloat, useFollowLog} from './float';
+import {useDraft, useFloat, useFollowLog} from './float';
 import {T} from './i18n';
 import {isBad, RebuildState} from './Rebuild';
 
@@ -42,7 +42,7 @@ export const Handout: React.FC<{
       return '';
     }
   };
-  const [text, setText] = useState(() => (exists ? '' : stored()));
+  const [text, setText] = useDraft(`handout:${presentation}`, () => (exists ? '' : stored()));
   const [fresh, setFresh] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const running = !!state?.running;

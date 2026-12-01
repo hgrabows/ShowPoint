@@ -105,3 +105,25 @@ export function useFollowLog(dep: unknown) {
     },
   };
 }
+
+/**
+ * Text of an input that survives the box being closed, rebuilt (e.g. on another slide) or the page reloading: kept in
+ * localStorage under `showpoint-draft:<key>` until it is emptied (after sending, setText('')).
+ */
+export function useDraft(key: string, initial: () => string = () => '') {
+  const name = `showpoint-draft:${key}`;
+  const [text, setText] = useState(() => {
+    try {
+      const saved = localStorage.getItem(name);
+      if (saved) return saved;
+    } catch {}
+    return initial();
+  });
+  useEffect(() => {
+    try {
+      if (text.trim()) localStorage.setItem(name, text);
+      else localStorage.removeItem(name);
+    } catch {}
+  }, [name, text]);
+  return [text, setText] as const;
+}

@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {useFloat, useFollowLog} from './float';
+import {useDraft, useFloat, useFollowLog} from './float';
 import {T} from './i18n';
 
 type Turn = {q: string; quote?: string; a: string; thinking: boolean; error?: string; looked?: string[]};
@@ -52,7 +52,7 @@ export const Ask: React.FC<{
   const fl = useFloat('ask-box', {l: 0.515, t: 0.06, w: 0.46});
   const [turns, setTurns] = useState<Turn[]>([]);
   const log = useFollowLog(turns);
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft('ask');
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<{name: string; chars: number; note?: string}[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);

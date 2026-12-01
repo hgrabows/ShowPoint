@@ -1,5 +1,5 @@
-import React, {useEffect, useRef, useState} from 'react';
-import {useFloat, useFollowLog} from './float';
+import React, {useEffect, useRef} from 'react';
+import {useDraft, useFloat, useFollowLog} from './float';
 import {T} from './i18n';
 
 type Line = {kind: 'text' | 'tool' | 'error' | 'check' | 'checkfail' | 'checkretry' | 'warn'; text: string};
@@ -31,7 +31,7 @@ export const Rebuild: React.FC<{
 }> = ({agentName, sceneName, state, onStart, onUndo, onClose, draft}) => {
   const log = useFollowLog(state);
   const fl = useFloat('rebuild-box', {l: 0.025, t: 0.06, w: 0.46});
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft('rebuild');
   const area = useRef<HTMLTextAreaElement>(null);
   const running = !!state?.running;
 

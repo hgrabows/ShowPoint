@@ -260,6 +260,7 @@ Der Editor überschreibt `content.json` beim Bearbeiten; eine Versionsverwaltung
 - `?`-Taste: Thema, Zielgruppe und Ton stehen in `src/begleittext.md`, das Nachschlagematerial im Ordner `quellen/`. Beides auf das neue Thema umstellen, sonst antwortet das Modell mit falschem Hintergrund. Geantwortet wird von der KI, die im Präsentator unter „KI“ gewählt ist; Modell und Denkaufwand stehen in `.env` (Vorlage: `.env.example`, siehe „KI wählen“).
   Mit „Claude Code“ darf das Modell bei Fragen **im Internet suchen und Webseiten lesen** (WebSearch, WebFetch) – etwa für aktuelle Fakten – und nennt dann die genutzten Seiten; im Dialog erscheint, wonach es sucht (🔎) und was es liest (🌐). Dateien lesen oder Befehle ausführen kann es dabei nicht. Bei Custom antwortet der Anbieter direkt, ohne Internetzugang.
   Es antwortet die im Präsentator gewählte KI (siehe „KI wählen“); eine eigene Auswahl gibt es im Fragen-Fenster nicht. Claude Code, Codex und Gemini dürfen für eine Frage im Internet suchen, bekommen dabei aber keine Shell und keinen Zugriff auf Dateien.
+  Angefangener Text in den Fenstern „Frage zur Folie“, „Folie umbauen“ und „Handout“ geht nicht verloren: Er bleibt beim Wechsel auf eine andere Folie, beim Schließen des Fensters und beim Neuladen der Seite stehen (im Browser gespeichert) und verschwindet erst, wenn er abgeschickt oder gelöscht ist.
 - „Folie umbauen“: Besonderheiten der Folien (Bausteine, Maße, Fakten) in `src/umbau-regeln.md` beschreiben.
 
 ## Weg B: eine fertige fremde Animation unverändert einladen
