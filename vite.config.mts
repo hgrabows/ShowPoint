@@ -9,6 +9,7 @@ import {nonFreePackages, presentationPackages} from './scripts/paket.mjs';
 import {isDesign, resolveDesign} from './runtime/designCore.mjs';
 import {designFiles, fontDirOf, ownDir as ownDesignsDir} from './scripts/designs.mjs';
 import {renderAll as redrawDiagrams} from './scripts/plantuml.mjs';
+import {engines as voiceEngines, PIPER_VOICES} from './scripts/vertonung.mjs';
 
 const root = process.cwd();
 
@@ -106,6 +107,11 @@ const MSG = {
     handoutStillLong: (n: number) => `Das Handout hat weiterhin ${n} Seiten. Im PDF steht trotzdem alles; ein kürzerer Auftrag hilft (z. B. „weniger Text“, „Fazit weglassen“).`,
     handoutDone: (f: string) => `Handout fertig: ${f}`,
     handoutFailed: (e: string) => `Handout fehlgeschlagen: ${e}`,
+    narrationImages: 'Bilder der Abschnitte (jeweils am Ende) für den Sprechtext',
+    narrationNone: 'Die KI hat keine Datei sprechtext/sprechtext.json geschrieben – es gibt keinen neuen Sprechtext.',
+    narrationBad: (e: string) => `sprechtext/sprechtext.json ist nicht lesbar: ${e}`,
+    narrationDone: (n: number, kept: number) => `Sprechtext für ${n} Abschnitt${n === 1 ? '' : 'e'} eingetragen${kept ? ` (${kept} von Hand geschriebene${kept === 1 ? 'r' : ''} behalten)` : ''} – rechts unter „Sprechtext“ bei jeder Folie.`,
+    narrationFailed: (e: string) => `Sprechtext fehlgeschlagen: ${e}`,
   },
   en: {
     removeOnlyLinked: 'Only linked folders can be removed. The project folder and real folders under inhalte/ stay.',
@@ -194,6 +200,11 @@ const MSG = {
     handoutStillLong: (n: number) => `The handout still has ${n} pages. The PDF contains everything anyway; a shorter instruction helps (e.g. "less text", "leave out the conclusion").`,
     handoutDone: (f: string) => `Handout ready: ${f}`,
     handoutFailed: (e: string) => `Handout failed: ${e}`,
+    narrationImages: 'Pictures of the sections (each at its end) for the spoken text',
+    narrationNone: 'The AI wrote no file sprechtext/sprechtext.json – there is no new spoken text.',
+    narrationBad: (e: string) => `sprechtext/sprechtext.json cannot be read: ${e}`,
+    narrationDone: (n: number, kept: number) => `Spoken text entered for ${n} section${n === 1 ? '' : 's'}${kept ? ` (${kept} written by hand kept)` : ''} – on the right under “Spoken text” of every slide.`,
+    narrationFailed: (e: string) => `Spoken text failed: ${e}`,
   },
 } satisfies Record<Lang, unknown>;
 
@@ -858,7 +869,7 @@ async function ask(body: AskBody, res: import('node:http').ServerResponse, lang:
 // Runs on as a job on the server, even if the page reloads because files changed.
 // check = check passed; checkfail = final check failed; checkretry = type errors, Claude is asked to fix them again.
 type LogLine = {kind: 'text' | 'tool' | 'error' | 'check' | 'checkfail' | 'checkretry' | 'warn'; text: string};
-const job: {running: boolean; kind: 'rebuild' | 'create' | 'handout'; lang: Lang; file: string; created: string; createdPath: string; id: number; instruction: string; log: LogLine[]; backup: string; target: string; presentation: string; startedAt: number; endedAt: number} = {
+const job: {running: boolean; kind: 'rebuild' | 'create' | 'handout' | 'narration'; lang: Lang; file: string; created: string; createdPath: string; id: number; instruction: string; log: LogLine[]; backup: string; target: string; presentation: string; startedAt: number; endedAt: number} = {
   endedAt: 0,
   running: false,
   kind: 'rebuild',
@@ -2282,18 +2293,131 @@ function startHandout(instruction: string, fresh: boolean, lang: Lang) {
   handoutStep('bilder', (r) => (r.ok ? run('', 0) : fail(r.error)));
 }
 
-// Export as PDF (scripts/pdf.mjs, one page per stop or per scene) or PowerPoint (scripts/pptx.mjs, the slides rebuilt from single
-// objects): runs the script and remembers progress and result.
-type ExportKind = 'pdf' | 'pptx';
+// ── Spoken text (Sprechtext) for the video with sound: pictures of every section at its end are rendered first
+// (scripts/sprechtext.mjs), then the AI writes sprechtext/sprechtext.json in the presentation folder (it may write
+// nothing else), and the server enters it into content.json (scenes.<id>.narration). Sections that already have a
+// text keep it unless "overwrite" is set.
+const narrationSystem = (presDir: string, lang: Lang, scope: string[] | null, overwrite: boolean) => {
+  const d = path.join(presDir, 'sprechtext');
+  const src = path.join(presDir, 'src');
+  const has = (p: string) => fs.existsSync(path.join(presDir, p));
+  return `You are writing the spoken text for a ShowPoint presentation that becomes a video with sound: a voice (text to speech) explains every slide while its animation runs. The text is read aloud section by section – a section is the part of a slide between two stops; the animation of a section plays, and if the voice needs longer, the last picture of the section stays until it is done. It is triggered from the presenter; nobody can answer follow-up questions: make sensible assumptions.
+Material (read it, never change it):
+- ${path.join(d, 'abschnitte.json')}: every section in order – scene (id), nr (slide number), k (section), from/to (frames, 30 per second), file (picture), captions (the short subtitles shown in it) and narration (its spoken text so far, may be empty).
+- ${path.join(d, 'bilder')}/: a picture of every section at its end (960 × 540): what the audience sees when the voice finishes. Look at the pictures (Read) – the text must explain what appears in the section, in the order it appears.
+- ${path.join(src, 'content.json')}: the texts of the slides (scenes.<id>.title, kicker, t, lists, captions).${has('src/begleittext.md') ? `
+- ${path.join(src, 'begleittext.md')}: topic, audience and tone of the talk – follow it.` : ''}${has('quellen') ? `
+- ${path.join(presDir, 'quellen')}/: sources on the topic, for facts and good explanations (do not read long passages aloud).` : ''}
+What to write:
+- ${scope ? `Only the slides ${scope.map((s) => JSON.stringify(s)).join(', ')} (all their sections).` : 'All slides, all sections.'}${overwrite ? '' : ' Sections that already have a narration keep it – write only the empty ones, but read the existing ones so your text fits in and does not repeat them.'}
+- One paragraph per section, as a teacher would explain it in a good explainer video: more than the captions (which are only short notes), but no longer than needed – usually 2 to 4 sentences; a short title or transition section 1 sentence; a section in which nothing new appears may stay empty (""). The slide texts and captions are what the audience reads; the voice explains and connects, it does not just read them out.
+- Speakable text for a voice: whole sentences, no bullet points, no markdown, no emojis, no symbols that cannot be spoken (→, ≈, /, &) – write them as words; abbreviations the voice would misread written out or explained once; numbers as the slides show them. Formulas and code are described, not spelled.
+- From one section to the next and from slide to slide the text should flow as one talk (a short transition is fine, no greeting on every slide). Facts exactly as on the slides or in the sources.
+- The language of the slide texts, unless the instructions say otherwise. The instructions of the user always take precedence (audience, tone, length, form of address …).
+Write only the file ${path.join(d, 'sprechtext.json')}: a JSON object {"<scene id>": {"<from>": "<paragraph>", …}, …} with the scene ids and the "from" frames of abschnitte.json as keys (as strings). Nothing else; do not change any other file.
+Finally answer in two or three sentences: for which slides you wrote text, the tone you chose, and what you assumed. Write your final answer in ${LANG_NAME[lang]}.`;
+};
+
+/** Enters sprechtext/sprechtext.json into content.json; returns how many sections got a text and how many kept theirs. */
+function mergeNarration(file: string, scope: string[] | null, overwrite: boolean) {
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('expected an object {"<scene>": {"<from>": "<text>"}}');
+  const content = JSON.parse(fs.readFileSync(contentFile(), 'utf8'));
+  let n = 0;
+  let kept = 0;
+  for (const [id, paras] of Object.entries(raw as Record<string, Record<string, unknown>>)) {
+    const sc = content.scenes?.[id];
+    if (!sc || !content.order.includes(id) || (scope && !scope.includes(id)) || !paras || typeof paras !== 'object') continue;
+    const bounds = [0, ...[...new Set<number>((sc.stops ?? []).filter((x: number) => x > 0 && x < sc.dur))].sort((a, b) => a - b), sc.dur];
+    let list: {at: number; text: string}[] = [...(sc.narration ?? [])];
+    for (const [from, text] of Object.entries(paras)) {
+      const at = Number(from);
+      const k = bounds.indexOf(at);
+      if (k < 0 || k === bounds.length - 1 || typeof text !== 'string') continue;
+      const end = bounds[k + 1];
+      const last = k === bounds.length - 2;
+      const inSec = (x: {at: number}) => x.at >= at && (x.at < end || last);
+      if (!overwrite && list.some((x) => inSec(x) && x.text.trim())) {
+        kept++;
+        continue;
+      }
+      list = list.filter((x) => !inSec(x));
+      if (text.trim()) {
+        list.push({at, text: text.trim()});
+        n++;
+      }
+    }
+    list.sort((a, b) => a.at - b.at);
+    if (list.length) sc.narration = list;
+    else delete sc.narration;
+  }
+  fs.writeFileSync(contentFile(), JSON.stringify(content, null, 2) + '\n');
+  return {n, kept};
+}
+
+function startNarration(instruction: string, scope: string[] | null, overwrite: boolean, lang: Lang) {
+  const t = MSG[lang];
+  if (!hasInhalt()) throw new Error(t.noPresentation);
+  const realDir = real(inhaltDir());
+  const dDir = path.join(realDir, 'sprechtext');
+  const out = path.join(dDir, 'sprechtext.json');
+  Object.assign(job, {
+    running: true, kind: 'narration', lang, created: '', createdPath: '', file: '', id: job.id + 1, instruction: instruction || '–', log: [],
+    startedAt: Date.now(), backup: '', target: dDir, presentation: realDir,
+  });
+  const fail = (e: string) => {
+    push('error', t.narrationFailed(e));
+    finishJob();
+  };
+  const outside = realDir !== root && !realDir.startsWith(root + path.sep);
+  const editRule = outside ? `/${dDir}/**` : `${rel(dDir)}/**`;
+  const hosts = linkHosts(instruction);
+  fs.mkdirSync(dDir, {recursive: true});
+  fs.rmSync(out, {force: true});
+  push('tool', t.narrationImages);
+  const child = spawn(process.execPath, ['scripts/sprechtext.mjs', 'bilder'], {cwd: root, env: {...process.env, INHALT: inhaltRel}});
+  let err = '';
+  child.stderr.on('data', (c) => (err = (err + c).slice(-4000)));
+  child.on('error', (e) => fail(e.message));
+  child.on('close', (code) => {
+    if (code !== 0) return fail(err.trim().split('\n').slice(-4).join('\n') || `code ${code}`);
+    runAgent({
+      prompt: `Instructions of the user for the spoken text:\n${instruction || '(none – write a good explanation for the audience the presentation is made for)'}`,
+      system: narrationSystem(realDir, lang, scope, overwrite),
+      tools: `Read,Edit,Write,Glob,Grep${hosts.size ? ',WebFetch' : ''}`,
+      allowed: ['Read', 'Glob', 'Grep', `Edit(${editRule})`, `Write(${editRule})`, ...[...hosts].map((h) => `WebFetch(domain:${h})`)],
+      extra: outside ? ['--add-dir', realDir] : [],
+      codex: {write: [dDir], read: [realDir], web: hosts.size > 0, dir: realDir, hosts: [...hosts]},
+      cwd: root,
+      done: () => {
+        if (!fs.existsSync(out)) return fail(t.narrationNone);
+        try {
+          const r = mergeNarration(out, scope, overwrite);
+          push('check', t.narrationDone(r.n, r.kept));
+          finishJob();
+        } catch (e) {
+          fail(t.narrationBad((e as Error).message));
+        }
+      },
+    });
+  });
+}
+
+// Export as PDF (scripts/pdf.mjs, one page per stop or per scene), PowerPoint (scripts/pptx.mjs, the slides rebuilt from single
+// objects) or video (scripts/render.mjs, MP4, with --ton read aloud): runs the script and remembers progress and result.
+type ExportKind = 'pdf' | 'pptx' | 'mp4';
+const EXPORT_NAME: Record<ExportKind, string> = {pdf: 'PDF', pptx: 'PowerPoint', mp4: 'Video'};
 const exportJobs: Record<ExportKind, {running: boolean; progress: number; file: string; error: string; startedAt: number; lang: Lang}> = {
   pdf: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
   pptx: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
+  mp4: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
 };
-function startExport(kind: ExportKind, lang: Lang, perScene = false) {
+function startExport(kind: ExportKind, lang: Lang, perScene = false, sound = false) {
   const job = exportJobs[kind];
   if (job.running) return;
   Object.assign(job, {running: true, progress: 0, file: '', error: '', startedAt: Date.now(), lang});
-  const child = spawn(process.execPath, [`scripts/${kind}.mjs`, ...(perScene ? ['--scenes'] : [])], {cwd: process.cwd(), env: {...process.env, INHALT: inhaltRel}});
+  const args = kind === 'mp4' ? ['scripts/render.mjs', ...(sound ? ['--ton'] : [])] : [`scripts/${kind}.mjs`, ...(perScene ? ['--scenes'] : [])];
+  const child = spawn(process.execPath, args, {cwd: process.cwd(), env: {...process.env, INHALT: inhaltRel}});
   let err = '';
   let buf = '';
   child.stdout.on('data', (c) => {
@@ -2309,7 +2433,7 @@ function startExport(kind: ExportKind, lang: Lang, perScene = false) {
   child.stderr.on('data', (c) => (err = (err + c).slice(-4000)));
   child.on('close', (code) => {
     job.running = false;
-    if (code !== 0 || !job.file) job.error = err.trim().split('\n').slice(-6).join('\n') || MSG[job.lang].exportFailed(kind === 'pdf' ? 'PDF' : 'PowerPoint', code);
+    if (code !== 0 || !job.file) job.error = err.trim().split('\n').slice(-6).join('\n') || MSG[job.lang].exportFailed(EXPORT_NAME[kind], code);
   });
 }
 
@@ -2318,7 +2442,7 @@ export default defineConfig({
   root: 'editor',
   // open: 'npm run edit' opens the presenter in the default browser (not wanted: BROWSER=none npm run edit);
   // preview images and installed packages of a presentation are no reason to reload the presenter
-  server: {port: 5173, strictPort: true, open: true, fs: {allow: ['..']}, watch: {ignored: ['**/.vorschau/**', '**/inhalte/*/node_modules/**', '**/.umbau/**', '**/designs/*.jpg', '**/handout/**']}},
+  server: {port: 5173, strictPort: true, open: true, fs: {allow: ['..']}, watch: {ignored: ['**/.vorschau/**', '**/inhalte/*/node_modules/**', '**/.umbau/**', '**/designs/*.jpg', '**/handout/**', '**/ton/**', '**/sprechtext/**']}},
   resolve: runtimeResolve,
   assetsInclude: ['**/*.glb'], // 3D models are files to load, like images
   // mermaid is loaded with import() only when a slide uses it: bundle it up front, so its first use never makes
@@ -2328,8 +2452,8 @@ export default defineConfig({
     {
       name: 'content-api',
       configureServer(server) {
-        // /api/pdf and /api/pptx: POST starts the export, GET reports progress, /file delivers the result
-        for (const kind of ['pdf', 'pptx'] as const) {
+        // /api/pdf, /api/pptx and /api/mp4: POST starts the export, GET reports progress, /file delivers the result
+        for (const kind of ['pdf', 'pptx', 'mp4'] as const) {
           server.middlewares.use(`/api/${kind}`, (req, res) => {
             const t = MSG[langOf(req)];
             const job = exportJobs[kind];
@@ -2339,9 +2463,24 @@ export default defineConfig({
                 return res.end(t.noExport);
               }
               const name = encodeURIComponent(path.basename(job.file));
-              res.setHeader('Content-Type', kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
-              // the PDF opens in the browser, the PowerPoint file is downloaded
-              res.setHeader('Content-Disposition', `${kind === 'pdf' ? 'inline' : 'attachment'}; filename*=UTF-8''${name}`);
+              const type = {pdf: 'application/pdf', mp4: 'video/mp4', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[kind];
+              res.setHeader('Content-Type', type);
+              res.setHeader('Cache-Control', 'no-cache');
+              // the PDF and the video open in the browser, the PowerPoint file is downloaded
+              res.setHeader('Content-Disposition', `${kind === 'pptx' ? 'attachment' : 'inline'}; filename*=UTF-8''${name}`);
+              const size = fs.statSync(job.file).size;
+              // the browser's video player asks for parts of the file (to start playing and to seek)
+              const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+              res.setHeader('Accept-Ranges', 'bytes');
+              if (range) {
+                const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+                const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+                res.statusCode = 206;
+                res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+                res.setHeader('Content-Length', String(end - start + 1));
+                return fs.createReadStream(job.file, {start, end}).pipe(res);
+              }
+              res.setHeader('Content-Length', String(size));
               return fs.createReadStream(job.file).pipe(res);
             }
             if (req.method === 'POST') {
@@ -2349,14 +2488,55 @@ export default defineConfig({
                 res.statusCode = 404;
                 return res.end(t.noPresentation);
               }
-              // ?per=scene: one page or slide per scene instead of one per stop
-              startExport(kind, langOf(req), new URL(req.url ?? '', 'http://x').searchParams.get('per') === 'scene');
+              // ?per=scene: one page or slide per scene instead of one per stop; ?ton=1: the video with sound
+              const q = new URL(req.url ?? '', 'http://x').searchParams;
+              startExport(kind, langOf(req), q.get('per') === 'scene', q.get('ton') === '1');
             }
             res.setHeader('Content-Type', 'application/json');
             const {lang: _lang, ...status} = job;
             res.end(JSON.stringify(status));
           });
         }
+
+        // /api/voices: the voices for the video with sound – GET lists them (stimmen/*.json for Qwen3-TTS, plus Piper)
+        // with whether they are set up; POST {voice: 'qwen:<name>' | 'piper'} stores the choice as TTS / TTS_STIMME in .env
+        server.middlewares.use('/api/voices', (req, res) => {
+          const send = () => {
+            const env = readEnv();
+            const set = voiceEngines();
+            const dir = path.join(root, 'stimmen');
+            const own = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort() : [];
+            const voices = [
+              ...own.map((f) => {
+                let name = f.slice(0, -5);
+                try {
+                  name = String(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).name || name);
+                } catch {}
+                return {id: `qwen:${f.slice(0, -5)}`, name: `${name} · Qwen3-TTS`, ready: set.qwen};
+              }),
+              {id: 'piper', name: `Piper · ${PIPER_VOICES.de.split('-')[1]} (${langOf(req) === 'de' ? 'schnell' : 'fast'})`, ready: set.piper},
+            ];
+            const current = (env.TTS || 'qwen').toLowerCase() === 'piper' ? 'piper' : `qwen:${env.TTS_STIMME || 'erklaerstimme-frau'}`;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({voices, current, use: set.use}));
+          };
+          if (req.method !== 'POST') return send();
+          let body = '';
+          req.on('data', (c) => (body += c));
+          req.on('end', () => {
+            try {
+              const v = String(JSON.parse(body || '{}').voice ?? '');
+              if (v === 'piper') saveEnv('TTS', 'piper');
+              else if (/^qwen:[\w.-]+$/.test(v) && fs.existsSync(path.join(root, 'stimmen', `${v.slice(5)}.json`))) {
+                saveEnv('TTS', 'qwen');
+                saveEnv('TTS_STIMME', v.slice(5));
+              } else res.statusCode = 400;
+            } catch {
+              res.statusCode = 400;
+            }
+            send();
+          });
+        });
 
         // /api/jumps: POST checks all slides of the chosen presentation for sections with only new text (see
         // markJumps), GET reports progress and how many automatic jumps there are now
@@ -2403,6 +2583,31 @@ export default defineConfig({
             res.setHeader('Content-Type', 'application/json');
             res.end(fs.readFileSync(contentFile()));
           }
+        });
+
+        // /api/narration: POST {instruction, scene?, overwrite} has the AI write the spoken text (all slides, or only
+        // `scene`), GET reports the state (the same job as the rebuild)
+        server.middlewares.use('/api/narration', (req, res) => {
+          const lang = langOf(req);
+          const send = () => {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(jobStatus()));
+          };
+          if (req.method !== 'POST') return send();
+          let body = '';
+          req.on('data', (c) => (body += c));
+          req.on('end', () => {
+            try {
+              const b = JSON.parse(body || '{}');
+              if (job.running) res.statusCode = 409;
+              else startNarration(String(b.instruction ?? '').trim().slice(0, 8000), b.scene ? [String(b.scene)] : null, !!b.overwrite, lang);
+            } catch (e) {
+              res.statusCode = 500;
+              finishJob();
+              job.log.push({kind: 'error', text: String((e as Error).message)});
+            }
+            send();
+          });
         });
 
         // /api/handout: POST {instruction, fresh} starts the handout (AI writes one A4 page, Chrome prints it), GET reports

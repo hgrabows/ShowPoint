@@ -6,6 +6,7 @@ import {Content, SceneContent, sceneStarts, totalFrames} from './types';
 import {Ask, askCss} from './Ask';
 import {Rebuild, RebuildState, rebuildCss} from './Rebuild';
 import {Handout, HandoutState, handoutCss} from './Handout';
+import {Narration, narrationCss} from './Narration';
 import {floatCss} from './float';
 import {Create, createCss} from './Create';
 import {DesignPanel, designCss} from './Design';
@@ -94,6 +95,10 @@ select{width:100%;background:#0a0d18;color:#e8ecf8;border:1px solid #2e3a63;bord
 .export-row button{flex:none;min-width:9.5em}
 .export-gif{margin:2px 0 4px calc(9.5em + 10px)}
 .export-sep{border-top:1px dashed #3a4670;margin:12px 0 4px}
+.voice-row{display:flex;gap:8px;align-items:center;margin:6px 0 2px;font-size:12px;color:#9aa6c7}
+.voice-row select{width:auto;flex:1;min-width:0;font-size:12px;padding:2px 4px}
+.warn-text{color:#ffb020}
+.narr-sec{font-size:11px;color:#9aa6c7;margin:8px 0 3px}
 .export-gif label.chk{margin-top:6px}
 .export-gif button.linkish{background:none;border:0;padding:0;margin:0;color:#a99bff;font-size:12px;cursor:pointer;text-decoration:underline;min-width:0}
 .vers-row{display:flex;align-items:center;gap:8px;margin-top:5px}
@@ -129,13 +134,15 @@ type Presentation = {
   error?: string;
 };
 
-const Area: React.FC<{value: string; onChange: (v: string) => void; rows?: number}> = ({
+const Area: React.FC<{value: string; onChange: (v: string) => void; rows?: number; placeholder?: string}> = ({
   value,
   onChange,
   rows,
+  placeholder,
 }) => (
   <textarea
     value={value}
+    placeholder={placeholder}
     rows={rows ?? Math.max(1, Math.ceil(value.length / 48))}
     onChange={(e) => onChange(e.target.value)}
   />
@@ -178,9 +185,26 @@ const App: React.FC = () => {
   // "Handout (A4)": window with instructions for the AI; the job runs on the server like a rebuild
   const [handingOut, setHandingOut] = useState(false);
   const [handoutExists, setHandoutExists] = useState(false);
+  // "Generate spoken text": window with instructions; the job runs on the server like a rebuild
+  const [narrating, setNarrating] = useState(false);
   const [rbDraft, setRbDraft] = useState<{text: string; n: number} | null>(null);
   type ExportState = {running: boolean; progress: number; file: string; error: string};
-  const [exports, setExports] = useState<{pdf?: ExportState; pptx?: ExportState}>({});
+  const [exports, setExports] = useState<{pdf?: ExportState; pptx?: ExportState; mp4?: ExportState}>({});
+  // video with sound: on or off (remembered in this browser) and the voices (stimmen/*.json for Qwen3-TTS, Piper)
+  const [withSound, setWithSound] = useState(() => {
+    try {
+      return localStorage.getItem('export-ton') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [voices, setVoices] = useState<{voices: {id: string; name: string; ready: boolean}[]; current: string; use: string} | null>(null);
+  const loadVoices = useCallback(() => {
+    fetch('/api/voices')
+      .then((r) => r.json())
+      .then(setVoices)
+      .catch(() => setVoices(null));
+  }, []);
   // one page/slide per stop or only per scene (its final state); remembered in this browser
   const [perScene, setPerScene] = useState(() => {
     try {
@@ -195,20 +219,21 @@ const App: React.FC = () => {
       localStorage.setItem('export-per', scene ? 'scene' : 'stop');
     } catch {}
   };
-  const exportAs = useCallback(async (kind: 'pdf' | 'pptx') => {
+  const exportAs = useCallback(async (kind: 'pdf' | 'pptx' | 'mp4') => {
     if (exports[kind]?.running) return;
     const set = (st: ExportState) => setExports((e) => ({...e, [kind]: st}));
-    let st: ExportState = await fetch(`/api/${kind}${perScene ? '?per=scene' : ''}`, {method: 'POST'}).then((r) => (r.ok ? r.json() : r.text().then((t) => ({running: false, progress: 0, file: '', error: t}))));
+    const query = kind === 'mp4' ? (withSound ? '?ton=1' : '') : perScene ? '?per=scene' : '';
+    let st: ExportState = await fetch(`/api/${kind}${query}`, {method: 'POST'}).then((r) => (r.ok ? r.json() : r.text().then((t) => ({running: false, progress: 0, file: '', error: t}))));
     set(st);
     while (st.running) {
       await new Promise((r) => setTimeout(r, 1000));
       st = await fetch(`/api/${kind}`).then((r) => r.json());
       set(st);
     }
-    if (st.error) window.alert(T.exportFailed(kind === 'pdf' ? 'PDF' : 'PowerPoint', st.error));
-    else if (st.file && kind === 'pdf') window.open('/api/pdf/file', '_blank');
+    if (st.error) window.alert(T.exportFailed({pdf: 'PDF', pptx: 'PowerPoint', mp4: 'Video'}[kind], st.error));
+    else if (st.file && kind !== 'pptx') window.open(`/api/${kind}/file?v=${Date.now()}`, '_blank');
     else if (st.file) window.location.href = '/api/pptx/file'; // a download, the page stays
-  }, [exports, perScene]);
+  }, [exports, perScene, withSound]);
   // "Check jumps": sections in which only new text appears get the jump (server: scripts/spruenge.mjs)
   const [jumps, setJumps] = useState<{running: boolean; progress: number; error: string; count: number} | null>(null);
   const checkJumps = useCallback(async () => {
@@ -300,6 +325,7 @@ const App: React.FC = () => {
       // and the page reloaded.
       if (st.running && !rbWas.current && st.kind === 'rebuild' && closedJob() !== String(st.id)) setRebuilding(true);
       if (st.running && !rbWas.current && st.kind === 'handout') setHandingOut(true);
+      if (st.running && !rbWas.current && st.kind === 'narration') setNarrating(true);
       // a handout finished: does the presentation shown have one now (a further instruction changes it)?
       if (rbWas.current && !st.running && st.kind === 'handout') {
         fetch('/api/handout')
@@ -308,7 +334,7 @@ const App: React.FC = () => {
       }
       // A new presentation is created in the background; its window only opens by itself once it is done.
       if (rbWas.current && !st.running && st.kind === 'create') setCreating(true);
-      if (rbWas.current && !st.running && st.kind === 'rebuild') {
+      if (rbWas.current && !st.running && (st.kind === 'rebuild' || st.kind === 'narration')) {
         // done: reload the texts from the server so the editor does not write stale content back
         dirty.current = false;
         restorePending.current = true;
@@ -684,6 +710,7 @@ const App: React.FC = () => {
         setRebuilding(false);
         setCreating(false);
         setHandingOut(false);
+        setNarrating(false);
         return;
       }
       if (creatingRef.current) return;
@@ -800,10 +827,10 @@ const App: React.FC = () => {
   const lastStep = rb?.log.filter((l) => l.kind === 'tool').pop()?.text ?? '';
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   const jobBadge =
-    rb?.running && !(rb.kind === 'create' ? creating : rb.kind === 'handout' ? handingOut : rebuilding) ? (
-      <button className="job" onClick={() => (rb.kind === 'create' ? setCreating(true) : rb.kind === 'handout' ? setHandingOut(true) : setRebuilding(true))} title={T.badgeLogTitle}>
+    rb?.running && !(rb.kind === 'create' ? creating : rb.kind === 'handout' ? handingOut : rb.kind === 'narration' ? narrating : rebuilding) ? (
+      <button className="job" onClick={() => (rb.kind === 'create' ? setCreating(true) : rb.kind === 'handout' ? setHandingOut(true) : rb.kind === 'narration' ? setNarrating(true) : setRebuilding(true))} title={T.badgeLogTitle}>
         <span className="job-spin" />
-        <b>{rb.kind === 'create' ? T.badgeCreating : rb.kind === 'handout' ? T.badgeHandout : T.badgeRebuilding}</b> · {mmss(rb.seconds)}
+        <b>{rb.kind === 'create' ? T.badgeCreating : rb.kind === 'handout' ? T.badgeHandout : rb.kind === 'narration' ? T.badgeNarration : T.badgeRebuilding}</b> · {mmss(rb.seconds)}
         {lastStep ? <span className="job-step">{lastStep}</span> : null}
       </button>
     ) : createDone && !creating ? (
@@ -844,7 +871,7 @@ const App: React.FC = () => {
   if (!content || !Video)
     return (
       <div style={{padding: 30, maxWidth: 640}}>
-        <style>{css + askCss + rebuildCss + handoutCss + createCss + designCss + langCss + agentSettingsCss}</style>
+        <style>{css + askCss + rebuildCss + handoutCss + narrationCss + createCss + designCss + langCss + agentSettingsCss}</style>
         {createBox}
         {jobBadge}
         {pres && !pres.videoUrl ? (
@@ -894,7 +921,7 @@ const App: React.FC = () => {
 
   return (
     <div className="app">
-      <style>{css + askCss + rebuildCss + handoutCss + floatCss + createCss + designCss + langCss + slidesCss + agentSettingsCss + inkCss}</style>
+      <style>{css + askCss + rebuildCss + handoutCss + narrationCss + floatCss + createCss + designCss + langCss + slidesCss + agentSettingsCss + inkCss}</style>
       {createBox}
       {jobBadge}
       <div className="stage">
@@ -959,6 +986,24 @@ const App: React.FC = () => {
                   .then(setContent);
               })}
               onClose={() => setRebuilding(false)}
+            />
+          ) : null}
+          {narrating ? (
+            <Narration
+              agentName={AGENTS[pres?.agent ?? 'claude']}
+              presentation={pres?.path ?? ''}
+              sceneName={`${idx + 1} · ${nameOf(id)}`}
+              state={rb?.kind !== 'narration' || rb?.presentation !== pres?.path ? null : rb}
+              onStart={(instruction, onlyThis, overwrite) => {
+                if (rb?.running) return window.alert(T.createBusy);
+                fetch('/api/narration', {method: 'POST', body: JSON.stringify({instruction, scene: onlyThis ? id : null, overwrite})})
+                  .then((r) => r.json())
+                  .then((st: RebuildState) => {
+                    setRb(st);
+                    rbWas.current = st.running || rbWas.current;
+                  });
+              }}
+              onClose={() => setNarrating(false)}
             />
           ) : null}
           {handingOut ? (
@@ -1169,6 +1214,33 @@ const App: React.FC = () => {
           </>
         ) : null}
 
+        {/* spoken text per section: read aloud only in the video with sound */}
+        <details className="ablauf">
+          <summary>{T.narrationHead}</summary>
+          <div className="libs-hint">{T.narrationIntro}</div>
+          <div className="jumps-row">
+            <button
+              onClick={() => {
+                player.current?.pause();
+                setNarrating(true);
+              }}
+              disabled={rb?.running && rb.kind === 'narration' && narrating}
+              title={T.narrationGenerateTitle}
+            >
+              {rb?.running && rb.kind === 'narration' ? `${T.badgeNarration} …` : T.narrationGenerate}
+            </button>
+          </div>
+          {narrationOf(sc).map((n, k) => {
+            const cap = [...(sc.captions ?? [])].filter((c) => c.at < n.end).pop();
+            return (
+              <div key={`${id}-${n.at}`}>
+                <div className="narr-sec">{T.narrationSection(k + 1, n.at, n.end, (cap?.text ?? '').slice(0, 40))}</div>
+                <Area value={n.text} placeholder={T.narrationPlaceholder} onChange={(v) => scene((s) => setNarration(s, n.at, n.end, v))} />
+              </div>
+            );
+          })}
+        </details>
+
         {Object.keys(sc.t).length ? <h3>{T.texts}</h3> : null}
         {Object.entries(sc.t).map(([k, v]) => (
           <div key={k} style={{marginBottom: 8}}>
@@ -1316,8 +1388,8 @@ const App: React.FC = () => {
           }
         />
         {/* not needed during the talk: folded away at the bottom of the panel */}
-        <details className="libs export">
-          <summary>{exports.pdf?.running || exports.pptx?.running ? T.exportRunning : T.exportSummary}</summary>
+        <details className="libs export" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && loadVoices()}>
+          <summary>{exports.pdf?.running || exports.pptx?.running || exports.mp4?.running ? T.exportRunning : T.exportSummary}</summary>
           <div className="export-per" title={T.perTitle}>
             <span>{T.exportPer}</span>
             <label><input type="radio" name="export-per" checked={!perScene} onChange={() => choosePer(false)} />{T.perStop}</label>
@@ -1362,6 +1434,61 @@ const App: React.FC = () => {
                   )
                 : T.pptxGifNone}
             </div>
+          </div>
+          {/* the video plays through the whole film (no pages, no scope); with sound the spoken text is read aloud */}
+          <div className="export-sep" />
+          <div className="export-row">
+            <button onClick={() => exportAs('mp4')} disabled={exports.mp4?.running} title={T.videoTitle}>
+              {exports.mp4?.running ? `Video … ${exports.mp4.progress} %` : '⤓ Video (MP4)'}
+            </button>
+            <span>{T.videoShort(withSound)}</span>
+          </div>
+          <div className="export-gif">
+            <label className="chk" title={T.videoSoundTitle}>
+              <input
+                type="checkbox"
+                checked={withSound}
+                disabled={exports.mp4?.running}
+                onChange={(e) => {
+                  setWithSound(e.target.checked);
+                  try {
+                    localStorage.setItem('export-ton', e.target.checked ? '1' : '0');
+                  } catch {}
+                }}
+              />
+              {T.videoSound}
+            </label>
+            {withSound ? (
+              <>
+                <label className="voice-row">
+                  {T.videoVoice}
+                  <select
+                    value={voices?.current ?? ''}
+                    disabled={!voices || exports.mp4?.running}
+                    onChange={(e) =>
+                      fetch('/api/voices', {method: 'POST', body: JSON.stringify({voice: e.target.value})})
+                        .then((r) => r.json())
+                        .then(setVoices)
+                    }
+                  >
+                    {(voices?.voices ?? []).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                        {v.ready ? '' : ` – ${T.videoVoiceMissing}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="libs-hint">
+                  {voices && !voices.use ? <span className="warn-text">{T.videoNoVoice}</span> : null}
+                  {voices && !voices.use ? <br /> : null}
+                  {(() => {
+                    const all = content.order.flatMap((k) => narrationOf(content.scenes[k]));
+                    return T.videoNarration(all.filter((x) => x.text).length, all.length);
+                  })()}
+                </div>
+              </>
+            ) : null}
           </div>
           {/* the handout is a page of its own (written by the AI), not pictures of the slides: set apart */}
           <div className="export-sep" />
@@ -1433,6 +1560,30 @@ const ovLayout = (durs: number[], width: number, cur: number) => {
 };
 
 const sectionBounds = (sc: SceneContent) => [0, ...[...new Set(sc.stops.filter((s) => s > 0 && s < sc.dur))].sort((a, b) => a - b), sc.dur];
+
+/** The spoken text of every section (paragraphs whose `at` is no longer a section start count for the one they fall in). */
+const narrationOf = (sc: SceneContent) => {
+  const b = sectionBounds(sc);
+  return b.slice(0, -1).map((at, k) => {
+    const end = b[k + 1];
+    const last = k === b.length - 2;
+    const text = (sc.narration ?? [])
+      .filter((n) => n.at >= at && (n.at < end || last))
+      .sort((x, y) => x.at - y.at)
+      .map((n) => n.text)
+      .join(' ');
+    return {at, end, text};
+  });
+};
+/** Sets the spoken text of the section [at, end) (changes the scene in place); empty removes it. */
+const setNarration = (s: SceneContent, at: number, end: number, text: string) => {
+  const last = end >= s.dur;
+  const rest = (s.narration ?? []).filter((n) => !(n.at >= at && (n.at < end || last)));
+  const next = text.trim() ? [...rest, {at, text}] : rest;
+  next.sort((x, y) => x.at - y.at);
+  if (next.length) s.narration = next;
+  else delete s.narration;
+};
 
 /** Tempo of a scene: any factor (comma or point), applied on Enter or when leaving the field, or one of the buttons. */
 const TEMPO_PRESETS = [0.5, 0.75, 1, 1.5, 2];

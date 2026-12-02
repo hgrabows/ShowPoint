@@ -26,6 +26,11 @@ export type SceneContent = {
   tempo?: number;
   /** With a tempo: the natural dur, stops and caption times (as the scene code counts), see runtime/tempo.ts. */
   base?: {dur: number; stops: number[]; at: number[]};
+  /**
+   * Spoken explanation for the video with sound, one paragraph per section: `at` is the first frame of the section
+   * (0 or one of the stops). Read aloud only in the video export; there the picture waits for the voice.
+   */
+  narration?: Caption[];
   /** PowerPoint export: the part below the heading becomes an animated GIF (one per stop) instead of single objects. */
   pptxGif?: boolean;
   t: Record<string, string>;

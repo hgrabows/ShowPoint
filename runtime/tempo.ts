@@ -12,6 +12,8 @@ export type Timed = {
   dur: number;
   stops: number[];
   captions?: {at: number; text: string}[];
+  /** spoken text per section; `at` is a section start (0 or a stop) and converts like the stops */
+  narration?: {at: number; text: string}[];
   skip?: number[];
   autoSkip?: number[];
   noSkip?: number[];
@@ -37,11 +39,12 @@ export function naturalScene<T extends Timed>(c: T): T {
     dur: natural(c.dur, t, [b.dur]),
     stops: c.stops.map(stop),
     captions: c.captions?.map((cap) => ({...cap, at: natural(cap.at, t, b.at)})),
+    narration: c.narration?.map((n) => ({...n, at: stop(n.at)})),
     skip: list(c.skip),
     autoSkip: list(c.autoSkip),
     noSkip: list(c.noSkip),
   };
-  for (const k of ['skip', 'autoSkip', 'noSkip', 'captions'] as const) if (out[k] === undefined) delete out[k];
+  for (const k of ['skip', 'autoSkip', 'noSkip', 'captions', 'narration'] as const) if (out[k] === undefined) delete out[k];
   delete out.tempo;
   delete out.base;
   return out;
@@ -53,6 +56,7 @@ export function setTempo<T extends Timed>(c: T, tempo: number) {
   const n = naturalScene(c);
   Object.assign(c, n);
   if (!('captions' in n)) delete c.captions;
+  if (!('narration' in n)) delete c.narration;
   for (const k of ['skip', 'autoSkip', 'noSkip'] as const) if (!(k in n)) delete c[k];
   delete c.tempo;
   delete c.base;
@@ -65,4 +69,5 @@ export function setTempo<T extends Timed>(c: T, tempo: number) {
   c.stops = [...new Set(n.stops.map(play))].filter((x) => x > 0);
   if (n.captions) c.captions = n.captions.map((cap) => ({...cap, at: Math.max(0, play(cap.at))}));
   for (const k of ['skip', 'autoSkip', 'noSkip'] as const) if (n[k]) c[k] = [...new Set(n[k]!.map((x) => (x === 0 ? 0 : play(x))))];
+  if (n.narration) c.narration = n.narration.map((x) => ({...x, at: x.at === 0 ? 0 : play(x.at)}));
 }

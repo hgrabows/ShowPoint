@@ -1,0 +1,7 @@
+{
+  "name": "Erklärstimme (Frau)",
+  "audio": "erklaerstimme-frau.wav",
+  "text": "Hallo und herzlich willkommen. Heute schauen wir uns gemeinsam an, wie aus der Information in unseren Genen ein sichtbares Merkmal wird.",
+  "entworfen": "Qwen3-TTS-12Hz-1.7B-VoiceDesign, seed 3, language German",
+  "beschreibung": "Warme, ruhige weibliche Stimme einer erfahrenen Biologielehrerin, Mitte dreißig, deutsche Muttersprachlerin ohne Akzent. Spricht klar, freundlich und in gemächlichem Tempo, wie in einem guten Erklärvideo."
+}

@@ -179,6 +179,7 @@ Welche Präsentation gezeigt wird, wählt man im Präsentator rechts oben unter 
 | `runtime/` | Laufzeit: die Bausteine, die Szenen aus `'showpoint'` importieren (siehe unten), und der Player. |
 | `render/`, `scripts/stills.mjs` | Renderer: öffnet die Präsentation in einem unsichtbaren Chrome und fotografiert einzelne Bilder. |
 | `scripts/render.mjs`, `scripts/pdf.mjs`, `scripts/handout.mjs`, `scripts/vorschau*.mjs` | Präsentator: rendert die gewählte Präsentation als Video bzw. PDF, druckt das Handout und erzeugt die Vorschaubilder für Claude. |
+| `scripts/vertonung.mjs`, `scripts/ton/sprechen.py`, `scripts/sprechtext.mjs`, `scripts/ton-einrichten.mjs`, `stimmen/` | Video mit Ton: Sprechtext vorlesen (Qwen3-TTS oder Piper), Bilder je Abschnitt für die KI, Einrichten der Stimmen, die Stimmvorlagen. |
 | `editor/main.tsx` | Oberfläche des Präsentators. Die Anzeigenamen der Szenen kommen aus `content.json` (`name`). |
 | `vite.config.mts` | Server: `/api/content` (lesen/speichern), `/api/ask` (die `?`-Taste), `/api/rebuild` (Folie umbauen), `/api/create` (neue Präsentation), `/api/handout` (Handout als A4-PDF); Zugänge aus `.env`. |
 | `prompt.txt`, `prompt.en.txt`, `vorlage/` | Vorlage für den Prompt (deutsch/englisch) und Gerüst (Bausteine, Beispiel-Szene) einer neuen Präsentation; `vorlage/en/` enthält die englischen Fassungen der Texte. |
@@ -400,13 +401,49 @@ node scripts/paket.mjs <Ordner der Präsentation> d3-geo
 
 ## Als Video ausgeben
 
+Im Präsentator unter **Export → „⤓ Video (MP4)“**, oder im Terminal:
+
 ```bash
 npm run render
 ```
 
 Rendert die im Präsentator gewählte Präsentation nach `out/<titel>.mp4` **in deren Ordner**
-(z. B. `<Ordner der Präsentation>/out/<titel>.mp4`). Nur einen Ausschnitt: `npm run render -- --frames=0-90`.
+(z. B. `<Ordner der Präsentation>/out/<titel>.mp4`). Der Film läuft ohne Haltepunkte durch. Nur einen Ausschnitt: `npm run render -- --frames=0-90`.
 Braucht Google Chrome und `ffmpeg` (macOS: `brew install ffmpeg`). Gerendert wird in mehreren Tabs parallel.
+
+### Video mit Ton (Sprechtext)
+
+Mit dem Haken **„mit Ton“** (oder `npm run render -- --ton`) liest eine Stimme zu jedem Abschnitt einen erklärenden
+Text vor; das Video heißt dann `out/<titel>-ton.mp4`. Im Präsentator selbst gibt es keinen Ton – nur im Video.
+
+- **Sprechtext:** Jede Folie hat rechts das ausklappbare Feld **„Sprechtext (Video mit Ton)“** mit einem Absatz je
+  Abschnitt (zwischen zwei Haltepunkten). Er steht in `content.json` unter `scenes.<id>.narration` als
+  `[{at: <erstes Bild des Abschnitts>, text}]` und darf von Hand geschrieben werden.
+- **„✎ Sprechtext erzeugen …“** (im selben Feld) lässt die gewählte KI schreiben: Sie bekommt die Texte der Folien,
+  ein Bild am Ende jedes Abschnitts (`sprechtext/bilder/`), `begleittext.md` und `quellen/`, und schreibt
+  `sprechtext/sprechtext.json`; der Server trägt das in `content.json` ein. Im Fenster stehen Anweisungen
+  (Zielgruppe, Anrede, Länge …), die Wahl „alle Folien“ oder „nur diese Folie“ und „vorhandenen Text ersetzen“ – ohne
+  diesen Haken bleibt Text, der schon da ist (auch von Hand geschriebener), und die KI füllt nur die leeren Abschnitte.
+- **Das Bild richtet sich nach dem Ton:** Ein Abschnitt dauert so lange wie seine Animation oder sein Sprechtext
+  (plus kurze Pause), je nachdem, was länger ist; solange die Stimme noch spricht, bleibt das letzte Bild des
+  Abschnitts stehen. Abschnitte ohne Sprechtext laufen wie bisher.
+- **Stimmen:** Standard ist **Qwen3-TTS** mit der Erklärstimme aus `stimmen/erklaerstimme-frau.wav` (eine
+  Sprachaufnahme mit Abschrift in der `.json` daneben; Qwen übernimmt diese Stimme). Weitere Stimmen: eine Aufnahme
+  von etwa 10 Sekunden als `.wav` mit einer `.json` (`name`, `audio`, `text` = genaue Abschrift) nach `stimmen/`
+  legen. Schnelle Alternative ohne eigene Stimme: **Piper**. Gewählt wird unter Export → „Stimme“ (gespeichert als
+  `TTS` / `TTS_STIMME` in `.env`).
+- **Einrichten** (einmal je Rechner, außerhalb des Projekts in `~/.cache/showpoint-tts`):
+
+  ```bash
+  npm run ton-einrichten
+  ```
+
+  Das holt Qwen3-TTS (etwa 4,5 GB) und Piper (etwa 150 MB). Auf Rechnern ohne Apple-Chip oder NVIDIA-Grafikkarte
+  läuft Qwen nur auf dem Prozessor und braucht etwa 6- bis 15-mal so lange, wie gesprochen wird – dort reicht
+  `npm run ton-einrichten -- --piper`. Ist Qwen nicht eingerichtet oder scheitert es, nimmt der Export Piper.
+- **Dauer:** Gesprochen wird nur, was neu ist oder sich geändert hat; die Dateien liegen in `ton/` im Ordner der
+  Präsentation (Name aus Stimme und Text). Mit Apple-Chip braucht Qwen grob anderthalb Minuten je Minute Sprechtext.
+  Wer `ton/` mitkopiert, braucht auf dem anderen Rechner für denselben Text kein Sprachmodell.
 
 ## Als PDF ausgeben
 

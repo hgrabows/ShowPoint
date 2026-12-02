@@ -8,3 +8,6 @@ inhalte/
 .werkzeuge
 # own designs saved from the presenter (the shipped ones are in vorlage/designs/)
 /designs/
+# video with sound, when the project folder itself is the presentation (spoken files, pictures per section)
+/ton/
+/sprechtext/
