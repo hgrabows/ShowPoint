@@ -3,7 +3,8 @@
 //        npm run render -- --ton         → with sound: the spoken text of the sections (narration in content.json) is
 //                                          read aloud (scripts/vertonung.mjs), the picture waits for the voice
 //        npm run render -- --frames=0-90 (only these frames; not together with --ton)
-// Machine-readable lines for the presenter: "PROGRESS <percent>" and "DONE <path>".
+// Machine-readable lines for the presenter: "PROGRESS <percent>", "PHASE speak <done> <total>" | "PHASE frames" |
+// "PHASE encode" and "DONE <path>". Only one video export per presentation runs at a time (out/.video.lock).
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,10 +25,59 @@ if (withSound && arg) {
   process.exit(1);
 }
 const out = path.join(dir, 'out', `${name}${withSound ? '-ton' : ''}.mp4`);
+
+// one export per presentation: a second one would share the GPU and write the same voice files. The lock file also
+// tells the presenter how far the export is (if its server was restarted meanwhile): {pid, out, progress, phase}
+const lock = path.join(dir, 'out', '.video.lock');
+fs.mkdirSync(path.dirname(lock), {recursive: true});
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+const state = {pid: process.pid, out, progress: 0, phase: ''};
+for (;;) {
+  try {
+    fs.writeFileSync(lock, JSON.stringify(state), {flag: 'wx'});
+    break;
+  } catch {
+    let pid = 0;
+    try {
+      pid = Number(JSON.parse(fs.readFileSync(lock, 'utf8')).pid);
+    } catch {}
+    if (pid && pid !== process.pid && alive(pid)) {
+      console.error(`Für diese Präsentation läuft schon ein Video-Export (Prozess ${pid}). Warten, bis er fertig ist – oder ihn beenden: kill ${pid}\nA video export of this presentation is already running (process ${pid}).`);
+      process.exit(1);
+    }
+    fs.rmSync(lock, {force: true}); // left over from an export that was killed
+  }
+}
+const note = (k, v) => {
+  state[k] = v;
+  try {
+    fs.writeFileSync(lock + '.tmp', JSON.stringify(state));
+    fs.renameSync(lock + '.tmp', lock);
+  } catch {}
+};
+const phase = (p) => {
+  console.log(`PHASE ${p}`);
+  note('phase', p);
+};
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+process.on('exit', () => {
+  try {
+    if (JSON.parse(fs.readFileSync(lock, 'utf8')).pid === process.pid) fs.rmSync(lock, {force: true});
+  } catch {}
+});
 let percent = -1;
 const progress = (p) => {
   const v = Math.max(0, Math.min(100, Math.round(p)));
-  if (v !== percent) console.log(`PROGRESS ${(percent = v)}`);
+  if (v === percent) return;
+  console.log(`PROGRESS ${(percent = v)}`);
+  note('progress', v);
 };
 
 // 1. with sound: speak the paragraphs first (the longest part on the first run), 0–40 %
@@ -37,7 +87,10 @@ if (withSound) {
     console.error('content.json is missing or contains no scenes.');
     process.exit(1);
   }
-  const secs = await voice(dir, content, (d, t) => progress(t ? (d / t) * 40 : 40));
+  const secs = await voice(dir, content, (d, t) => {
+    phase(`speak ${d} ${t}`);
+    progress(t ? (d / t) * 40 : 40);
+  });
   if (!secs.some((s) => s.file)) {
     console.error('Noch kein Sprechtext / no spoken text yet: im Präsentator rechts bei einer Folie unter „Sprechtext“ schreiben oder „Sprechtext erzeugen …“ – oder ohne Ton exportieren.');
     process.exit(1);
@@ -59,7 +112,9 @@ if (arg) {
 const count = to - from + 1;
 console.log(`Rendering "${title}": ${count} frames${sound ? `, ${sound.frames.length} with the pauses for the voice` : ''} → ${out}`);
 
+phase('frames');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'showpoint-video-'));
+process.on('exit', () => fs.rmSync(tmp, {recursive: true, force: true})); // also when stopped
 const frameFile = (f) => path.join(tmp, `${String(f - from).padStart(6, '0')}.jpg`);
 const t0 = Date.now();
 let done = 0;
@@ -102,6 +157,7 @@ try {
     track(sound.clips, sound.frames.length / FPS, wav);
     audio.push('-i', wav, '-c:a', 'aac', '-b:a', '160k', '-shortest');
   }
+  phase('encode');
   fs.mkdirSync(path.dirname(out), {recursive: true});
   const code = await new Promise((resolve) => {
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', input, ...audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart', out], {stdio: 'inherit'});

@@ -442,7 +442,9 @@ video is then called `out/<title>-ton.mp4`. The presenter itself has no sound �
   `npm run ton-einrichten -- --piper` is enough. If Qwen is not set up or fails, the export uses Piper.
 - **Time:** only what is new or changed is spoken; the files are kept in `ton/` in the presentation folder (named after
   voice and text). With an Apple chip Qwen needs roughly a minute and a half per minute of speech. Copy `ton/` along
-  and the other computer needs no speech model for the same text.
+  and the other computer needs no speech model for the same text. The button shows how far the export is
+  (“Speaking 5/38”, then “Frames … 62 %”, “Writing video …”) – also after reloading the page or restarting the server.
+  Only one video export per presentation runs at a time (`out/.video.lock`); a second start reports the running one.
 
 ## Output as PDF
 

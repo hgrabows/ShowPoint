@@ -88,6 +88,10 @@ const seconds = (file) => {
   return Number(r.stdout.trim()) || 0;
 };
 
+// a worker still speaking when the export ends (killed, failed) is stopped with it
+const workers = new Set();
+process.on('exit', () => workers.forEach((c) => c.kill()));
+
 /** Runs the speaking worker for the missing files; resolves with the number done, rejects with its error. */
 function speak(engine, todo, onDone) {
   return new Promise((resolve, reject) => {
@@ -96,6 +100,8 @@ function speak(engine, todo, onDone) {
       env: {...process.env, HF_HOME: path.join(ttsHome(), 'hf'), PYTORCH_ENABLE_MPS_FALLBACK: '1', TOKENIZERS_PARALLELISM: 'false'},
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    workers.add(child);
+    child.on('exit', () => workers.delete(child));
     let err = '';
     let buf = '';
     let done = 0;

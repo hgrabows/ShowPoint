@@ -145,6 +145,12 @@ const de = {
   exportWhere: 'Gespeichert unter out/ im Ordner der Präsentation.',
   videoTitle: 'Der ganze Film als MP4 (1920 × 1080, 30 Bilder/s), ohne Haltepunkte durchlaufend. Mit Ton wird der Sprechtext der Abschnitte vorgelesen, und das Bild wartet am Ende eines Abschnitts, bis die Stimme fertig ist.',
   videoShort: (sound: boolean): string => (sound ? 'ganzer Film, Sprechtext vorgelesen' : 'ganzer Film, ohne Ton'),
+  /** the export button while the video is made: speaking n/N, frames, writing the file */
+  videoPhase: (phase: string, pct: number): string => {
+    const m = phase.match(/^speak (\d+) (\d+)/);
+    if (m) return `Sprechen ${m[1]}/${m[2]} · ${pct} %`;
+    return phase === 'frames' ? `Bilder … ${pct} %` : phase === 'encode' ? 'Video schreiben …' : `Video … ${pct} %`;
+  },
   videoSound: 'mit Ton',
   videoNoNarration: 'Diese Präsentation hat noch keinen Sprechtext – im Video mit Ton gäbe es nichts vorzulesen.\n\nJetzt Sprechtext von der KI schreiben lassen? (Danach steht er rechts bei jeder Folie unter „Sprechtext“, und der Export geht.)\n\nAbbrechen: nichts tun – oder den Haken „mit Ton“ abwählen für ein Video ohne Ton.',
   videoSoundTitle: 'Liest den Sprechtext der Abschnitte vor (Feld „Sprechtext“ jeder Folie). Beim ersten Mal dauert das: mit Apple-Chip oder Grafikkarte etwa eine Minute je Minute Sprechtext, nur mit Prozessor deutlich länger. Danach werden nur geänderte Absätze neu gesprochen.',
@@ -445,6 +451,11 @@ const en: typeof de = {
   exportWhere: 'Saved in out/ inside the presentation folder.',
   videoTitle: 'The whole film as MP4 (1920 × 1080, 30 frames/s), playing through without stops. With sound, the spoken text of the sections is read aloud, and the picture waits at the end of a section until the voice is done.',
   videoShort: (sound) => (sound ? 'whole film, spoken text read aloud' : 'whole film, no sound'),
+  videoPhase: (phase, pct) => {
+    const m = phase.match(/^speak (\d+) (\d+)/);
+    if (m) return `Speaking ${m[1]}/${m[2]} · ${pct} %`;
+    return phase === 'frames' ? `Frames … ${pct} %` : phase === 'encode' ? 'Writing video …' : `Video … ${pct} %`;
+  },
   videoSound: 'with sound',
   videoNoNarration: 'This presentation has no spoken text yet – the video with sound would have nothing to read aloud.\n\nHave the AI write the spoken text now? (It then appears on the right under “Spoken text” of every slide, and the export works.)\n\nCancel: do nothing – or untick “with sound” for a video without sound.',
   videoSoundTitle: 'Reads the spoken text of the sections aloud (field “Spoken text” of every slide). The first time this takes a while: with an Apple chip or a graphics card about a minute per minute of speech, with the processor alone much longer. After that only changed paragraphs are spoken again.',

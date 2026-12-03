@@ -188,7 +188,7 @@ const App: React.FC = () => {
   // "Generate spoken text": window with instructions; the job runs on the server like a rebuild
   const [narrating, setNarrating] = useState(false);
   const [rbDraft, setRbDraft] = useState<{text: string; n: number} | null>(null);
-  type ExportState = {running: boolean; progress: number; file: string; error: string};
+  type ExportState = {running: boolean; progress: number; file: string; error: string; phase?: string};
   const [exports, setExports] = useState<{pdf?: ExportState; pptx?: ExportState; mp4?: ExportState}>({});
   // video with sound: on or off (remembered in this browser) and the voices (stimmen/*.json for Qwen3-TTS, Piper)
   const [withSound, setWithSound] = useState(() => {
@@ -219,21 +219,37 @@ const App: React.FC = () => {
       localStorage.setItem('export-per', scene ? 'scene' : 'stop');
     } catch {}
   };
-  const exportAs = useCallback(async (kind: 'pdf' | 'pptx' | 'mp4') => {
-    if (exports[kind]?.running) return;
-    const set = (st: ExportState) => setExports((e) => ({...e, [kind]: st}));
-    const query = kind === 'mp4' ? (withSound ? '?ton=1' : '') : perScene ? '?per=scene' : '';
-    let st: ExportState = await fetch(`/api/${kind}${query}`, {method: 'POST'}).then((r) => (r.ok ? r.json() : r.text().then((t) => ({running: false, progress: 0, file: '', error: t}))));
+  // follows a running export until it ends, then opens (or downloads) the result
+  const followExport = useCallback(async (kind: 'pdf' | 'pptx' | 'mp4', st: ExportState) => {
+    const set = (x: ExportState) => setExports((e) => ({...e, [kind]: x}));
     set(st);
     while (st.running) {
       await new Promise((r) => setTimeout(r, 1000));
-      st = await fetch(`/api/${kind}`).then((r) => r.json());
+      st = await fetch(`/api/${kind}`)
+        .then((r) => r.json())
+        .catch(() => st); // the server is restarting: ask again
       set(st);
     }
     if (st.error) window.alert(T.exportFailed({pdf: 'PDF', pptx: 'PowerPoint', mp4: 'Video'}[kind], st.error));
     else if (st.file && kind !== 'pptx') window.open(`/api/${kind}/file?v=${Date.now()}`, '_blank');
     else if (st.file) window.location.href = '/api/pptx/file'; // a download, the page stays
-  }, [exports, perScene, withSound]);
+  }, []);
+  const exportAs = useCallback(async (kind: 'pdf' | 'pptx' | 'mp4') => {
+    if (exports[kind]?.running) return;
+    const query = kind === 'mp4' ? (withSound ? '?ton=1' : '') : perScene ? '?per=scene' : '';
+    const st: ExportState = await fetch(`/api/${kind}${query}`, {method: 'POST'}).then((r) => (r.ok ? r.json() : r.text().then((t) => ({running: false, progress: 0, file: '', error: t}))));
+    await followExport(kind, st);
+  }, [exports, perScene, withSound, followExport]);
+  // an export still running after the page was reloaded (a video takes long): show its progress again
+  useEffect(() => {
+    for (const kind of ['pdf', 'pptx', 'mp4'] as const)
+      fetch(`/api/${kind}`)
+        .then((r) => r.json())
+        .then((st: ExportState) => {
+          if (st.running) followExport(kind, st);
+        })
+        .catch(() => {});
+  }, [followExport]);
   // "Check jumps": sections in which only new text appears get the jump (server: scripts/spruenge.mjs)
   const [jumps, setJumps] = useState<{running: boolean; progress: number; error: string; count: number} | null>(null);
   const checkJumps = useCallback(async () => {
@@ -1455,7 +1471,7 @@ const App: React.FC = () => {
               disabled={exports.mp4?.running}
               title={T.videoTitle}
             >
-              {exports.mp4?.running ? `Video … ${exports.mp4.progress} %` : '⤓ Video (MP4)'}
+              {exports.mp4?.running ? T.videoPhase(exports.mp4.phase ?? '', exports.mp4.progress) : '⤓ Video (MP4)'}
             </button>
             <span>{T.videoShort(withSound)}</span>
           </div>

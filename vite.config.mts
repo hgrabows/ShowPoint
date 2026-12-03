@@ -2430,15 +2430,13 @@ function startNarration(instruction: string, scope: string[] | null, mode: Narra
 // objects) or video (scripts/render.mjs, MP4, with --ton read aloud): runs the script and remembers progress and result.
 type ExportKind = 'pdf' | 'pptx' | 'mp4';
 const EXPORT_NAME: Record<ExportKind, string> = {pdf: 'PDF', pptx: 'PowerPoint', mp4: 'Video'};
-const exportJobs: Record<ExportKind, {running: boolean; progress: number; file: string; error: string; startedAt: number; lang: Lang}> = {
-  pdf: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
-  pptx: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
-  mp4: {running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de'},
-};
+type ExportJob = {running: boolean; progress: number; file: string; error: string; startedAt: number; lang: Lang; phase: string; pid: number; out: string};
+const newJob = (): ExportJob => ({running: false, progress: 0, file: '', error: '', startedAt: 0, lang: 'de', phase: '', pid: 0, out: ''});
+const exportJobs: Record<ExportKind, ExportJob> = {pdf: newJob(), pptx: newJob(), mp4: newJob()};
 function startExport(kind: ExportKind, lang: Lang, perScene = false, sound = false) {
   const job = exportJobs[kind];
   if (job.running) return;
-  Object.assign(job, {running: true, progress: 0, file: '', error: '', startedAt: Date.now(), lang});
+  Object.assign(job, {running: true, progress: 0, file: '', error: '', startedAt: Date.now(), lang, phase: '', pid: 0, out: ''});
   const args = kind === 'mp4' ? ['scripts/render.mjs', ...(sound ? ['--ton'] : [])] : [`scripts/${kind}.mjs`, ...(perScene ? ['--scenes'] : [])];
   const child = spawn(process.execPath, args, {cwd: process.cwd(), env: {...process.env, INHALT: inhaltRel}});
   let err = '';
@@ -2450,6 +2448,7 @@ function startExport(kind: ExportKind, lang: Lang, perScene = false, sound = fal
     for (const l of lines) {
       const m = l.match(/^PROGRESS (\d+)/);
       if (m) job.progress = Number(m[1]);
+      if (l.startsWith('PHASE ')) job.phase = l.slice(6).trim();
       if (l.startsWith('DONE ')) job.file = l.slice(5).trim();
     }
   });
@@ -2458,6 +2457,36 @@ function startExport(kind: ExportKind, lang: Lang, perScene = false, sound = fal
     job.running = false;
     if (code !== 0 || !job.file) job.error = err.trim().split('\n').slice(-6).join('\n') || MSG[job.lang].exportFailed(EXPORT_NAME[kind], code);
   });
+}
+
+/**
+ * A video export that this server did not start (or no longer knows: the server was restarted while it ran) is
+ * followed through its lock file out/.video.lock ({pid, out, progress, phase}, written by scripts/render.mjs).
+ */
+function followVideoLock(job: ExportJob) {
+  const lock = path.join(inhaltDir(), 'out', '.video.lock');
+  let st: {pid?: number; out?: string; progress?: number; phase?: string} | null = null;
+  try {
+    st = JSON.parse(fs.readFileSync(lock, 'utf8'));
+  } catch {}
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === 'EPERM';
+    }
+  };
+  if (job.running) {
+    if (!job.pid) return; // started here: the child reports itself
+    if (st?.pid === job.pid && alive(job.pid)) return void Object.assign(job, {progress: st.progress ?? job.progress, phase: st.phase ?? job.phase});
+    // the followed export has ended: finished if its video is newer than its start
+    job.running = false;
+    if (job.out && fs.existsSync(job.out) && fs.statSync(job.out).mtimeMs >= job.startedAt) Object.assign(job, {file: job.out, progress: 100});
+    else job.error = MSG[job.lang].exportFailed(EXPORT_NAME.mp4, null);
+    return;
+  }
+  if (st?.pid && st.out && alive(st.pid)) Object.assign(job, {running: true, progress: st.progress ?? 0, phase: st.phase ?? '', file: '', error: '', startedAt: Date.now(), pid: st.pid, out: st.out});
 }
 
 // Small editor: reads and writes src/content.json, from which the video is rendered too.
@@ -2513,10 +2542,11 @@ export default defineConfig({
               }
               // ?per=scene: one page or slide per scene instead of one per stop; ?ton=1: the video with sound
               const q = new URL(req.url ?? '', 'http://x').searchParams;
+              if (kind === 'mp4') followVideoLock(job); // one already running (e.g. from before a restart): follow it
               startExport(kind, langOf(req), q.get('per') === 'scene', q.get('ton') === '1');
-            }
+            } else if (kind === 'mp4') followVideoLock(job);
             res.setHeader('Content-Type', 'application/json');
-            const {lang: _lang, ...status} = job;
+            const {lang: _lang, pid: _pid, out: _out, ...status} = job;
             res.end(JSON.stringify(status));
           });
         }

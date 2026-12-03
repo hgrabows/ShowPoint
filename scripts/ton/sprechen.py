@@ -13,6 +13,7 @@
 import json, os, re, sys
 
 LANG = {"de": "German", "en": "English"}
+BATCH = 4  # pieces spoken at once on the GPU (TTS_BATCH)
 
 
 def jobs():
@@ -56,15 +57,34 @@ def qwen(voice_file):
     print("DEVICE", dev, flush=True)
     model = Qwen3TTSModel.from_pretrained(path, device_map=dev, dtype=dtype)
     prompt = model.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=voice["text"], x_vector_only_mode=False)
-    for n, job in enumerate(jobs(), 1):
-        pieces, sr = [], 24000
-        for piece in chunks(job["text"]):
-            torch.manual_seed(1)
-            w, sr = model.generate_voice_clone(text=piece, language=LANG.get(job.get("lang"), "Auto"), voice_clone_prompt=prompt)
-            pieces += [np.asarray(w[0], dtype=np.float32), np.zeros(int(sr * 0.25), dtype=np.float32)]
-        sf.write(job["out"] + ".part.wav", np.concatenate(pieces[:-1]), sr)
-        os.replace(job["out"] + ".part.wav", job["out"])
-        print("OK", n, flush=True)
+    # several pieces at once use the GPU much better than one after the other; pieces of similar length go together
+    # (the shorter ones wait for the longest of their batch). TTS_BATCH=1 speaks one at a time.
+    size = int(os.environ.get("TTS_BATCH") or (1 if dev == "cpu" else BATCH))
+    todo = list(jobs())
+    pieces = [(j, i, p) for j, job in enumerate(todo) for i, p in enumerate(chunks(job["text"]))]
+    left = [sum(1 for x in pieces if x[0] == j) for j in range(len(todo))]
+    waves = [{} for _ in todo]
+    pieces.sort(key=lambda x: len(x[2]))
+    done = 0
+    for b in range(0, len(pieces), size):
+        batch = pieces[b : b + size]
+        torch.manual_seed(1)
+        w, sr = model.generate_voice_clone(
+            text=[p for _, _, p in batch], language=[LANG.get(todo[j].get("lang"), "Auto") for j, _, _ in batch], voice_clone_prompt=prompt
+        )
+        for (j, i, _), wav in zip(batch, w):
+            waves[j][i] = np.asarray(wav, dtype=np.float32)
+            left[j] -= 1
+            if left[j]:
+                continue
+            gap = np.zeros(int(sr * 0.25), dtype=np.float32)
+            parts = [x for k in sorted(waves[j]) for x in (waves[j][k], gap)][:-1]
+            out = todo[j]["out"]
+            sf.write(out + ".part.wav", np.concatenate(parts), sr)
+            os.replace(out + ".part.wav", out)
+            waves[j] = {}
+            done += 1
+            print("OK", done, flush=True)
 
 
 def piper(voice_file):
