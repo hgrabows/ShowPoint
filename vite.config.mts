@@ -2295,9 +2295,20 @@ function startHandout(instruction: string, fresh: boolean, lang: Lang) {
 
 // ── Spoken text (Sprechtext) for the video with sound: pictures of every section at its end are rendered first
 // (scripts/sprechtext.mjs), then the AI writes sprechtext/sprechtext.json in the presentation folder (it may write
-// nothing else), and the server enters it into content.json (scenes.<id>.narration). Sections that already have a
-// text keep it unless "overwrite" is set.
-const narrationSystem = (presDir: string, lang: Lang, scope: string[] | null, overwrite: boolean) => {
+// nothing else), and the server enters it into content.json (scenes.<id>.narration). Three modes: fill = only the empty
+// sections (text that is there stays), revise = the text that is there is changed according to the instruction (only
+// the sections the AI writes change), new = everything in scope written anew. The instructions of earlier runs are kept
+// in sprechtext/auftraege.txt (cleared by "new") and go along, so "shorter" builds on "formal, for students".
+type NarrationMode = 'fill' | 'revise' | 'new';
+const narrationHistory = (presDir: string) => path.join(presDir, 'sprechtext', 'auftraege.txt');
+const readNarrationHistory = (presDir: string) => {
+  try {
+    return fs.readFileSync(narrationHistory(presDir), 'utf8').trim();
+  } catch {
+    return '';
+  }
+};
+const narrationSystem = (presDir: string, lang: Lang, scope: string[] | null, mode: NarrationMode) => {
   const d = path.join(presDir, 'sprechtext');
   const src = path.join(presDir, 'src');
   const has = (p: string) => fs.existsSync(path.join(presDir, p));
@@ -2309,7 +2320,13 @@ Material (read it, never change it):
 - ${path.join(src, 'begleittext.md')}: topic, audience and tone of the talk – follow it.` : ''}${has('quellen') ? `
 - ${path.join(presDir, 'quellen')}/: sources on the topic, for facts and good explanations (do not read long passages aloud).` : ''}
 What to write:
-- ${scope ? `Only the slides ${scope.map((s) => JSON.stringify(s)).join(', ')} (all their sections).` : 'All slides, all sections.'}${overwrite ? '' : ' Sections that already have a narration keep it – write only the empty ones, but read the existing ones so your text fits in and does not repeat them.'}
+- ${scope ? `Only the slides ${scope.map((s) => JSON.stringify(s)).join(', ')} (all their sections).` : 'All slides, all sections.'}${
+    mode === 'fill'
+      ? ' Sections that already have a narration keep it – write only the empty ones, but read the existing ones so your text fits in and does not repeat them.'
+      : mode === 'revise'
+        ? ' REVISE the existing narration (in abschnitte.json) according to the new instruction: it is the basis – it may have been corrected by hand, so keep its wording wherever the instruction does not ask for a change. Write only the sections you change (an empty string removes a section\'s text); sections you leave out stay as they are. Empty sections in scope you may fill if the instruction calls for it.'
+        : ' Write all sections in scope anew; the existing narration is replaced.'
+  }
 - One paragraph per section, as a teacher would explain it in a good explainer video: more than the captions (which are only short notes), but no longer than needed – usually 2 to 4 sentences; a short title or transition section 1 sentence; a section in which nothing new appears may stay empty (""). The slide texts and captions are what the audience reads; the voice explains and connects, it does not just read them out.
 - Speakable text for a voice: whole sentences, no bullet points, no markdown, no emojis, no symbols that cannot be spoken (→, ≈, /, &) – write them as words; abbreviations the voice would misread written out or explained once; numbers as the slides show them. Formulas and code are described, not spelled.
 - From one section to the next and from slide to slide the text should flow as one talk (a short transition is fine, no greeting on every slide). Facts exactly as on the slides or in the sources.
@@ -2355,7 +2372,7 @@ function mergeNarration(file: string, scope: string[] | null, overwrite: boolean
   return {n, kept};
 }
 
-function startNarration(instruction: string, scope: string[] | null, overwrite: boolean, lang: Lang) {
+function startNarration(instruction: string, scope: string[] | null, mode: NarrationMode, lang: Lang) {
   const t = MSG[lang];
   if (!hasInhalt()) throw new Error(t.noPresentation);
   const realDir = real(inhaltDir());
@@ -2374,6 +2391,8 @@ function startNarration(instruction: string, scope: string[] | null, overwrite: 
   const hosts = linkHosts(instruction);
   fs.mkdirSync(dDir, {recursive: true});
   fs.rmSync(out, {force: true});
+  if (mode === 'new') fs.rmSync(narrationHistory(realDir), {force: true});
+  const earlier = readNarrationHistory(realDir);
   push('tool', t.narrationImages);
   const child = spawn(process.execPath, ['scripts/sprechtext.mjs', 'bilder'], {cwd: root, env: {...process.env, INHALT: inhaltRel}});
   let err = '';
@@ -2382,8 +2401,8 @@ function startNarration(instruction: string, scope: string[] | null, overwrite: 
   child.on('close', (code) => {
     if (code !== 0) return fail(err.trim().split('\n').slice(-4).join('\n') || `code ${code}`);
     runAgent({
-      prompt: `Instructions of the user for the spoken text:\n${instruction || '(none – write a good explanation for the audience the presentation is made for)'}`,
-      system: narrationSystem(realDir, lang, scope, overwrite),
+      prompt: `${earlier ? `Earlier instructions for this spoken text (still valid unless the new one says otherwise):\n${earlier}\n\nNew instruction:\n` : 'Instructions of the user for the spoken text:\n'}${instruction || '(none – write a good explanation for the audience the presentation is made for)'}`,
+      system: narrationSystem(realDir, lang, scope, mode),
       tools: `Read,Edit,Write,Glob,Grep${hosts.size ? ',WebFetch' : ''}`,
       allowed: ['Read', 'Glob', 'Grep', `Edit(${editRule})`, `Write(${editRule})`, ...[...hosts].map((h) => `WebFetch(domain:${h})`)],
       extra: outside ? ['--add-dir', realDir] : [],
@@ -2392,7 +2411,11 @@ function startNarration(instruction: string, scope: string[] | null, overwrite: 
       done: () => {
         if (!fs.existsSync(out)) return fail(t.narrationNone);
         try {
-          const r = mergeNarration(out, scope, overwrite);
+          const r = mergeNarration(out, scope, mode !== 'fill');
+          if (instruction) {
+            const where = scope ? ` [${scope.join(', ')}]` : '';
+            fs.appendFileSync(narrationHistory(realDir), `- ${instruction.replace(/\n+/g, ' ')}${where}\n`);
+          }
           push('check', t.narrationDone(r.n, r.kept));
           finishJob();
         } catch (e) {
@@ -2585,13 +2608,14 @@ export default defineConfig({
           }
         });
 
-        // /api/narration: POST {instruction, scene?, overwrite} has the AI write the spoken text (all slides, or only
-        // `scene`), GET reports the state (the same job as the rebuild)
+        // /api/narration: POST {instruction, scene?, mode: fill|revise|new} has the AI write the spoken text (all slides, or
+        // only `scene`), GET reports the state (the same job as the rebuild) and the earlier instructions (history)
         server.middlewares.use('/api/narration', (req, res) => {
           const lang = langOf(req);
           const send = () => {
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(jobStatus()));
+            const history = hasInhalt() ? readNarrationHistory(real(inhaltDir())) : '';
+            res.end(JSON.stringify({...jobStatus(), history: history ? history.split('\n').map((l) => l.replace(/^- /, '')) : []}));
           };
           if (req.method !== 'POST') return send();
           let body = '';
@@ -2600,7 +2624,10 @@ export default defineConfig({
             try {
               const b = JSON.parse(body || '{}');
               if (job.running) res.statusCode = 409;
-              else startNarration(String(b.instruction ?? '').trim().slice(0, 8000), b.scene ? [String(b.scene)] : null, !!b.overwrite, lang);
+              else {
+                const mode: NarrationMode = b.mode === 'revise' || b.mode === 'new' ? b.mode : b.overwrite ? 'new' : 'fill';
+                startNarration(String(b.instruction ?? '').trim().slice(0, 8000), b.scene ? [String(b.scene)] : null, mode, lang);
+              }
             } catch (e) {
               res.statusCode = 500;
               finishJob();

@@ -415,8 +415,15 @@ video is then called `out/<title>-ton.mp4`. The presenter itself has no sound �
 - **“✎ Generate spoken text …”** (in the same field) lets the chosen AI write it: it gets the slide texts, a picture
   at the end of every section (`sprechtext/bilder/`), `begleittext.md` and `quellen/`, and writes
   `sprechtext/sprechtext.json`; the server enters it into `content.json`. The window takes instructions (audience,
-  form of address, length …), “all slides” or “only this slide”, and “replace existing text” – unticked, text that is
-  already there (also text written by hand) stays and the AI only fills the empty sections.
+  form of address, length …), “all slides” or “only this slide”, and what happens to existing text:
+  - **fill empty sections** – text that is there (also text written by hand) stays; e.g. after new slides.
+  - **revise** – the existing text is the basis and is changed according to the instruction (“shorter”, “slide 3 in
+    more detail”, “less formal”); what the instruction does not touch stays word for word. With “only this slide” a
+    single slide can be improved.
+  - **write anew** – everything in the chosen scope is replaced.
+
+  Earlier instructions are shown in the window and go along to the AI with every further run (kept in
+  `sprechtext/auftraege.txt`), so “shorter” does not forget “formal, for students”; “write anew” starts without them.
 - **The picture follows the sound:** a section lasts as long as its animation or its spoken text (plus a short pause),
   whichever is longer; while the voice still speaks, the last picture of the section stands. Sections without spoken
   text play as before.

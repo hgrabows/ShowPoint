@@ -422,8 +422,16 @@ Text vor; das Video heißt dann `out/<titel>-ton.mp4`. Im Präsentator selbst gi
 - **„✎ Sprechtext erzeugen …“** (im selben Feld) lässt die gewählte KI schreiben: Sie bekommt die Texte der Folien,
   ein Bild am Ende jedes Abschnitts (`sprechtext/bilder/`), `begleittext.md` und `quellen/`, und schreibt
   `sprechtext/sprechtext.json`; der Server trägt das in `content.json` ein. Im Fenster stehen Anweisungen
-  (Zielgruppe, Anrede, Länge …), die Wahl „alle Folien“ oder „nur diese Folie“ und „vorhandenen Text ersetzen“ – ohne
-  diesen Haken bleibt Text, der schon da ist (auch von Hand geschriebener), und die KI füllt nur die leeren Abschnitte.
+  (Zielgruppe, Anrede, Länge …), die Wahl „alle Folien“ oder „nur diese Folie“ und was mit vorhandenem Text geschieht:
+  - **leere Abschnitte füllen** – Text, der schon da ist (auch von Hand geschriebener), bleibt; z. B. nach neuen Folien.
+  - **überarbeiten** – der vorhandene Text ist die Grundlage und wird nach der Anweisung geändert („kürzer“,
+    „Folie 3 ausführlicher“, „weniger förmlich“); was die Anweisung nicht betrifft, bleibt wörtlich stehen.
+    Mit „nur diese Folie“ lässt sich gezielt eine Folie nachbessern.
+  - **neu schreiben** – alles im gewählten Umfang wird ersetzt.
+
+  Frühere Anweisungen stehen im Fenster und gehen bei jedem weiteren Auftrag mit an die KI (gespeichert in
+  `sprechtext/auftraege.txt`), damit „kürzer“ nicht „Sie-Form, für Studierende“ vergisst; „neu schreiben“ beginnt
+  ohne sie.
 - **Das Bild richtet sich nach dem Ton:** Ein Abschnitt dauert so lange wie seine Animation oder sein Sprechtext
   (plus kurze Pause), je nachdem, was länger ist; solange die Stimme noch spricht, bleibt das letzte Bild des
   Abschnitts stehen. Abschnitte ohne Sprechtext laufen wie bisher.

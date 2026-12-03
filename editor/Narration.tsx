@@ -10,12 +10,19 @@ export const narrationCss = `
 .nar-opts{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:0 .9em .6em;font-size:.85em;color:#9aa6c7}
 .nar-opts label{display:flex;gap:6px;align-items:center;cursor:pointer;white-space:normal}
 .nar-opts input{width:auto;flex:none;margin:0}
+.nar-opts .nar-sep{flex-basis:100%;height:0}
+.nar-hist{font-size:.8em;color:#9aa6c7;padding:.4em .9em 0;max-height:6em;overflow:auto}
+.nar-hist li{margin-left:1.1em}
 `;
+
+export type NarrationMode = 'fill' | 'revise' | 'new';
 
 /**
  * "Generate spoken text": instructions for the AI (audience, tone, length …); it writes one paragraph per section of
  * all slides or only the one shown, from the slide texts, a picture of every section and the sources. The server
- * enters the text into content.json; sections with a text keep it unless "overwrite" is ticked.
+ * enters the text into content.json. Modes: fill the empty sections, revise the text that is there according to the
+ * instruction ("shorter", "slide 3 in more detail"), or write everything anew. Earlier instructions are shown and go
+ * along to the AI (until "write anew").
  */
 export const Narration: React.FC<{
   agentName: string;
@@ -23,25 +30,41 @@ export const Narration: React.FC<{
   presentation: string;
   sceneName: string;
   state: RebuildState | null;
-  onStart: (instruction: string, onlyThis: boolean, overwrite: boolean) => void;
+  /** the presentation has spoken text already (then "revise" is offered first) */
+  hasText: boolean;
+  onStart: (instruction: string, onlyThis: boolean, mode: NarrationMode) => void;
   onClose: () => void;
-}> = ({agentName, presentation, sceneName, state, onStart, onClose}) => {
+}> = ({agentName, presentation, sceneName, state, hasText, onStart, onClose}) => {
   const log = useFollowLog(state);
   const fl = useFloat('narration-box', {l: 0.52, t: 0.06, w: 0.46});
   // the instruction stays after starting: the same one ("for students, formal") usually fits the next run too
   const [text, setText] = useDraft(`narration:${presentation}`);
   const [onlyThis, setOnlyThis] = useState(false);
-  const [overwrite, setOverwrite] = useState(false);
+  const [mode, setMode] = useState<NarrationMode>(hasText ? 'revise' : 'fill');
+  const [history, setHistory] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const running = !!state?.running;
 
   useEffect(() => {
     area.current?.focus();
   }, []);
-
-  const start = () => {
+  // earlier instructions (they go along to the AI): on opening and after every run
+  useEffect(() => {
     if (running) return;
-    onStart(text.trim(), onlyThis, overwrite);
+    fetch('/api/narration')
+      .then((r) => r.json())
+      .then((st: {history?: string[]}) => setHistory(st.history ?? []))
+      .catch(() => setHistory([]));
+  }, [running, presentation]);
+  useEffect(() => {
+    if (hasText && mode === 'fill' && !running) setMode('revise');
+  }, [hasText]);
+
+  // revising needs to know what to change
+  const needsText = mode === 'revise' && !text.trim();
+  const start = () => {
+    if (running || needsText) return;
+    onStart(text.trim(), onlyThis, mode);
   };
 
   return (
@@ -73,20 +96,30 @@ export const Narration: React.FC<{
           </>
         )}
       </div>
+      {history.length && mode !== 'new' ? (
+        <div className="nar-hist" title={T.narrationHistoryTitle}>
+          {T.narrationHistory}
+          <ul>
+            {history.map((h, i) => (
+              <li key={i}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="ask-in">
         <textarea
           ref={area}
           value={text}
           disabled={running}
-          placeholder={running ? T.handoutBusy : T.narrationPlaceholderWin}
+          placeholder={running ? T.handoutBusy : mode === 'revise' ? T.narrationPlaceholderRevise : T.narrationPlaceholderWin}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) start();
             if (e.key === 'Escape') onClose();
           }}
         />
-        <button className="primary" onClick={start} disabled={running}>
-          {T.narrationStart}
+        <button className="primary" onClick={start} disabled={running || needsText} title={needsText ? T.narrationReviseNeeds : undefined}>
+          {mode === 'revise' ? T.narrationRevise : T.narrationStart}
         </button>
       </div>
       <div className="nar-opts">
@@ -98,10 +131,13 @@ export const Narration: React.FC<{
           <input type="radio" name="nar-scope" checked={onlyThis} disabled={running} onChange={() => setOnlyThis(true)} />
           {T.narrationThis(sceneName)}
         </label>
-        <label title={T.narrationOverwriteTitle}>
-          <input type="checkbox" checked={overwrite} disabled={running} onChange={(e) => setOverwrite(e.target.checked)} />
-          {T.narrationOverwrite}
-        </label>
+        <span className="nar-sep" />
+        {(['fill', 'revise', 'new'] as const).map((m) => (
+          <label key={m} title={T.narrationModeTitle[m]}>
+            <input type="radio" name="nar-mode" checked={mode === m} disabled={running || (m === 'revise' && !hasText)} onChange={() => setMode(m)} />
+            {T.narrationMode[m]}
+          </label>
+        ))}
       </div>
       {fl.grip}
     </div>

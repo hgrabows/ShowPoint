@@ -994,9 +994,10 @@ const App: React.FC = () => {
               presentation={pres?.path ?? ''}
               sceneName={`${idx + 1} · ${nameOf(id)}`}
               state={rb?.kind !== 'narration' || rb?.presentation !== pres?.path ? null : rb}
-              onStart={(instruction, onlyThis, overwrite) => {
+              hasText={content.order.some((k) => narrationOf(content.scenes[k]).some((x) => x.text.trim()))}
+              onStart={(instruction, onlyThis, mode) => {
                 if (rb?.running) return window.alert(T.createBusy);
-                fetch('/api/narration', {method: 'POST', body: JSON.stringify({instruction, scene: onlyThis ? id : null, overwrite})})
+                fetch('/api/narration', {method: 'POST', body: JSON.stringify({instruction, scene: onlyThis ? id : null, mode})})
                   .then((r) => r.json())
                   .then((st: RebuildState) => {
                     setRb(st);
