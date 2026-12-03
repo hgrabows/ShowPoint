@@ -39,7 +39,7 @@ if (withSound) {
   }
   const secs = await voice(dir, content, (d, t) => progress(t ? (d / t) * 40 : 40));
   if (!secs.some((s) => s.file)) {
-    console.error('No slide has a spoken text yet (Sprechtext). Write or generate it first, or export without sound.');
+    console.error('Noch kein Sprechtext / no spoken text yet: im Präsentator rechts bei einer Folie unter „Sprechtext“ schreiben oder „Sprechtext erzeugen …“ – oder ohne Ton exportieren.');
     process.exit(1);
   }
   sound = plan(secs);

@@ -1438,7 +1438,22 @@ const App: React.FC = () => {
           {/* the video plays through the whole film (no pages, no scope); with sound the spoken text is read aloud */}
           <div className="export-sep" />
           <div className="export-row">
-            <button onClick={() => exportAs('mp4')} disabled={exports.mp4?.running} title={T.videoTitle}>
+            <button
+              onClick={() => {
+                // with sound but no spoken text anywhere: nothing to read aloud – offer to have it written first
+                const spoken = content.order.some((k) => narrationOf(content.scenes[k]).some((x) => x.text.trim()));
+                if (withSound && !spoken) {
+                  if (window.confirm(T.videoNoNarration)) {
+                    player.current?.pause();
+                    setNarrating(true);
+                  }
+                  return;
+                }
+                exportAs('mp4');
+              }}
+              disabled={exports.mp4?.running}
+              title={T.videoTitle}
+            >
               {exports.mp4?.running ? `Video … ${exports.mp4.progress} %` : '⤓ Video (MP4)'}
             </button>
             <span>{T.videoShort(withSound)}</span>
